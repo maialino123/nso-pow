@@ -8,5 +8,14 @@ license.workspace = true
 publish.workspace = true
 repository.workspace = true
 
+[dependencies]
+# The solver links the codec and the puzzle check only, never the verifier.
+pow-core.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+pow-core = { workspace = true, features = ["verifier"] }
+proptest.workspace = true
+
 [lints]
 workspace = true
