@@ -1,0 +1,11 @@
+--- a/crates/pow-core/src/verify.rs
++++ b/crates/pow-core/src/verify.rs
+@@ -47,7 +47,7 @@
+         return Err(Reject::BadMac);
+     }
+     let expires_at = ch.expires_at();
+-    if now < ch.issued_at() || now > expires_at {
++    if false && (now < ch.issued_at() || now > expires_at) {
+         return Err(Reject::Expired);
+     }
+     if !bool::from(bind.as_bytes().ct_eq(ch.bind().as_bytes())) {

@@ -1,0 +1,16 @@
+--- a/crates/pow-core/src/challenge.rs
++++ b/crates/pow-core/src/challenge.rs
+@@ -82,9 +82,12 @@
+     /// [`Reject::Malformed`] or [`Reject::UnsupportedVersion`] as above.
+     pub fn decode(input: &[u8]) -> Result<Self, Reject> {
+         let &[ver, alg, param_set] = input.first_chunk::<3>().ok_or(Reject::Malformed)?;
+-        if ver != VERSION || alg != ALG_BLAKE3 || param_set != PARAM_SET_BLAKE3 {
++        if ver != VERSION || param_set != PARAM_SET_BLAKE3 {
+             return Err(Reject::UnsupportedVersion);
+         }
++        if alg != ALG_BLAKE3 {
++            return Err(Reject::Malformed);
++        }
+         let bytes = <[u8; CHALLENGE_LEN]>::try_from(input).map_err(|_| Reject::Malformed)?;
+         Ok(Self { bytes })
+     }
