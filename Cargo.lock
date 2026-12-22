@@ -460,6 +460,7 @@ dependencies = [
  "pow-core",
  "pow-solver",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]

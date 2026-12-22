@@ -233,3 +233,77 @@ proptest! {
         assert_exact_cover(&parts, first..=last);
     }
 }
+
+#[derive(Clone, Debug)]
+enum Op {
+    Step(u64),
+    Split(usize),
+}
+
+fn op() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        (0u64..600).prop_map(Op::Step),
+        (1usize..5).prop_map(Op::Split),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 300, failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// Random sequences of `step` and `split`: `tried` never decreases and the
+    /// remaining range only shrinks, `Solved` and `Exhausted` stay put, and
+    /// every solution found verifies.
+    #[test]
+    fn step_and_split_sequences_keep_their_invariants(
+        bits in 0u8..=9,
+        salt in any::<u8>(),
+        ops in proptest::collection::vec(op(), 1..12),
+    ) {
+        let keys = ring();
+        let ch = challenge(bits, salt);
+        let mut solvers = vec![Solver::with_range(&ch, limit(), 0..=3_000).unwrap()];
+        for op in ops {
+            match op {
+                Op::Step(budget) => {
+                    for s in &mut solvers {
+                        let tried_before = s.tried();
+                        let remaining_before = s.remaining();
+                        let result = s.step(budget);
+                        prop_assert!(s.tried() >= tried_before);
+                        prop_assert!(s.tried() - tried_before <= budget);
+                        if let (Some(before), Some(after)) = (remaining_before, s.remaining()) {
+                            prop_assert!(after.start() >= before.start() && after.end() == before.end());
+                        }
+                        match result {
+                            Step::Solved(sol) => {
+                                prop_assert!(s.remaining().is_none());
+                                prop_assert_eq!(s.step(7), Step::Solved(sol));
+                                prop_assert!(verify(
+                                    &keys,
+                                    ch.as_bytes(),
+                                    &sol.to_bytes(),
+                                    &Bind::new([4; 16]),
+                                    UnixSecs::new(NOW + 1)
+                                )
+                                .is_ok());
+                            }
+                            Step::Exhausted => {
+                                prop_assert!(s.remaining().is_none());
+                                prop_assert_eq!(s.step(7), Step::Exhausted);
+                            }
+                            Step::Pending { permille } => prop_assert!(permille <= 999),
+                        }
+                    }
+                }
+                Op::Split(parts) => {
+                    if solvers.len() < 12 {
+                        let first = solvers.remove(0);
+                        let mut split = first.split(nz(parts));
+                        split.append(&mut solvers);
+                        solvers = split;
+                    }
+                }
+            }
+        }
+    }
+}

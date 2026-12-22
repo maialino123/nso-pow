@@ -15,13 +15,11 @@
     clippy::panic,
     clippy::print_stdout,
     clippy::print_stderr,
-    clippy::too_many_arguments,
     clippy::too_many_lines,
     clippy::infinite_iter,
     clippy::maybe_infinite_iter,
     clippy::type_complexity,
     clippy::needless_pass_by_value,
-    clippy::needless_pass_by_ref_mut,
     missing_docs
 )]
 
@@ -141,7 +139,7 @@ fn find_failing_nonce(ch: &[u8], bits: u32) -> u64 {
 
 struct Gen {
     cases: Vec<Value>,
-    verify_inputs: Vec<(Vec<u8>, Vec<u8>, [u8; 16], u64, bool)>,
+    verify_inputs: Vec<(Vec<u8>, Vec<u8>, [u8; 16], u64)>,
     challenges: BTreeSet<Vec<u8>>,
     solutions: BTreeSet<Vec<u8>>,
 }
@@ -157,70 +155,71 @@ fn reject_expect(r: Reject) -> Value {
     json!({"reject": format!("{r:?}"), "code": r.code()})
 }
 
+/// One `verify` vector with its intended outcome.
+struct VerifyCase<'a> {
+    id: &'a str,
+    keys: Value,
+    now: u64,
+    bind: [u8; 16],
+    challenge: &'a [u8],
+    solution: &'a [u8],
+    expect: Value,
+}
+
 impl Gen {
-    fn verify_case(
-        &mut self,
-        id: &str,
-        keys: Value,
-        now: u64,
-        bind: [u8; 16],
-        challenge: &[u8],
-        solution: &[u8],
-        expect: Value,
-        bind_matches: bool,
-    ) {
+    fn verify_case(&mut self, case: VerifyCase<'_>) {
+        let VerifyCase {
+            id,
+            keys,
+            now,
+            bind,
+            challenge,
+            solution,
+            expect,
+        } = case;
         self.challenges.insert(challenge.to_vec());
         self.solutions.insert(solution.to_vec());
-        self.verify_inputs.push((
-            challenge.to_vec(),
-            solution.to_vec(),
-            bind,
-            now,
-            bind_matches,
-        ));
+        self.verify_inputs
+            .push((challenge.to_vec(), solution.to_vec(), bind, now));
         self.cases.push(json!({
             "id": id, "op": "verify", "keys": keys, "now": now, "bind": hex(&bind),
             "challenge": hex(challenge), "solution": hex(solution), "expect": expect,
         }));
     }
 
-    fn ok(&mut self, id: &str, raw: &Raw, now: u64, zeros_exact: Option<u32>) {
+    fn ok(&mut self, id: &str, raw: &Raw, now: u64) {
         let ch = raw.signed();
         let nonce = find_nonce(&ch, u32::from(raw.bits), false);
-        let _ = zeros_exact;
         let expires = u64::from(raw.issued_at) + u64::from(raw.ttl);
-        self.verify_case(
+        self.verify_case(VerifyCase {
             id,
-            ring_json(),
+            keys: ring_json(),
             now,
-            raw.bind,
-            &ch,
-            &nonce.to_be_bytes(),
-            json!({"ok": {"challenge_id": hex(&ch[34..]), "expires_at": expires}}),
-            true,
-        );
+            bind: raw.bind,
+            challenge: &ch,
+            solution: &nonce.to_be_bytes(),
+            expect: json!({"ok": {"challenge_id": hex(&ch[34..]), "expires_at": expires}}),
+        });
     }
 
     fn reject(
         &mut self,
         id: &str,
-        raw_bytes: &[u8],
-        sol: &[u8],
+        challenge: &[u8],
+        solution: &[u8],
         now: u64,
         bind: [u8; 16],
         r: Reject,
-        bind_matches: bool,
     ) {
-        self.verify_case(
+        self.verify_case(VerifyCase {
             id,
-            ring_json(),
+            keys: ring_json(),
             now,
             bind,
-            raw_bytes,
-            sol,
-            reject_expect(r),
-            bind_matches,
-        );
+            challenge,
+            solution,
+            expect: reject_expect(r),
+        });
     }
 }
 
@@ -384,18 +383,18 @@ fn main() {
     for bits in [0u8, 8, 12, 16] {
         let label = format!("ok-bits-{bits}");
         let raw = mk(bits, 60, 1, &label);
-        g.ok(&format!("verify-ok-bits-{bits}"), &raw, BASE + 5, None);
+        g.ok(&format!("verify-ok-bits-{bits}"), &raw, BASE + 5);
     }
     let raw = mk(8, 60, 1, "ok-at-issued-at");
-    g.ok("verify-ok-now-equals-issued-at", &raw, BASE, None);
+    g.ok("verify-ok-now-equals-issued-at", &raw, BASE);
     let raw = mk(8, 60, 1, "ok-at-expires-at");
-    g.ok("verify-ok-now-equals-expires-at", &raw, BASE + 60, None);
+    g.ok("verify-ok-now-equals-expires-at", &raw, BASE + 60);
     let raw = mk(8, 0, 1, "ok-ttl-0");
-    g.ok("verify-ok-ttl-0-same-second", &raw, BASE, None);
+    g.ok("verify-ok-ttl-0-same-second", &raw, BASE);
     let raw = mk(8, 255, 1, "ok-ttl-255");
-    g.ok("verify-ok-ttl-255-last-second", &raw, BASE + 255, None);
+    g.ok("verify-ok-ttl-255-last-second", &raw, BASE + 255);
     let raw = mk(8, 60, 2, "ok-key-2");
-    g.ok("verify-ok-second-key", &raw, BASE + 1, None);
+    g.ok("verify-ok-second-key", &raw, BASE + 1);
 
     // exact bits boundary
     {
@@ -404,16 +403,15 @@ fn main() {
         let exact = find_nonce(&ch, 8, true);
         let one_short = find_nonce(&ch, 7, true);
         let expires = BASE + 60;
-        g.verify_case(
-            "verify-ok-exactly-bits-zero-bits",
-            ring_json(),
-            BASE + 1,
-            raw.bind,
-            &ch,
-            &exact.to_be_bytes(),
-            json!({"ok": {"challenge_id": hex(&ch[34..]), "expires_at": expires}}),
-            true,
-        );
+        g.verify_case(VerifyCase {
+            id: "verify-ok-exactly-bits-zero-bits",
+            keys: ring_json(),
+            now: BASE + 1,
+            bind: raw.bind,
+            challenge: &ch,
+            solution: &exact.to_be_bytes(),
+            expect: json!({"ok": {"challenge_id": hex(&ch[34..]), "expires_at": expires}}),
+        });
         g.reject(
             "verify-below-target-one-zero-bit-short",
             &ch,
@@ -421,7 +419,6 @@ fn main() {
             BASE + 1,
             raw.bind,
             Reject::BelowTarget,
-            true,
         );
     }
 
@@ -440,7 +437,6 @@ fn main() {
         now,
         raw.bind,
         Reject::Malformed,
-        true,
     );
     g.reject(
         "verify-malformed-2-byte-challenge",
@@ -449,7 +445,6 @@ fn main() {
         now,
         raw.bind,
         Reject::Malformed,
-        true,
     );
     g.reject(
         "verify-malformed-valid-header-49-bytes",
@@ -458,7 +453,6 @@ fn main() {
         now,
         raw.bind,
         Reject::Malformed,
-        true,
     );
     let mut c51 = base_ch.clone();
     c51.push(0);
@@ -469,7 +463,6 @@ fn main() {
         now,
         raw.bind,
         Reject::Malformed,
-        true,
     );
     g.reject(
         "verify-malformed-3-byte-valid-header",
@@ -478,7 +471,6 @@ fn main() {
         now,
         raw.bind,
         Reject::Malformed,
-        true,
     );
     g.reject(
         "verify-malformed-solution-7-bytes",
@@ -487,7 +479,6 @@ fn main() {
         now,
         raw.bind,
         Reject::Malformed,
-        true,
     );
     let mut s9 = good_sol.to_vec();
     s9.push(0);
@@ -498,7 +489,6 @@ fn main() {
         now,
         raw.bind,
         Reject::Malformed,
-        true,
     );
     g.reject(
         "verify-malformed-solution-empty",
@@ -507,7 +497,6 @@ fn main() {
         now,
         raw.bind,
         Reject::Malformed,
-        true,
     );
 
     g.reject(
@@ -517,7 +506,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
     g.reject(
         "verify-unsupported-ver-0-3-bytes",
@@ -526,7 +514,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
     g.reject(
         "verify-unsupported-alg-2-3-bytes",
@@ -535,7 +522,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
     g.reject(
         "verify-unsupported-alg-0-3-bytes",
@@ -544,7 +530,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
     g.reject(
         "verify-unsupported-param-set-1-3-bytes",
@@ -553,7 +538,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
     g.reject(
         "verify-unsupported-ver-2-with-7-byte-solution",
@@ -562,7 +546,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
     let mut alg2 = Raw {
         alg: 2,
@@ -576,7 +559,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
     g.reject(
         "verify-unsupported-alg-2-valid-mac",
@@ -585,7 +567,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
     alg2 = Raw {
         param_set: 1,
@@ -599,7 +580,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
     let ver2 = Raw {
         ver: 2,
@@ -613,7 +593,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
     let mut ver2_long = ver2.clone();
     ver2_long.extend_from_slice(&[0; 6]);
@@ -624,7 +603,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnsupportedVersion,
-        true,
     );
 
     let unknown = Raw {
@@ -639,7 +617,6 @@ fn main() {
         now,
         raw.bind,
         Reject::UnknownKey,
-        true,
     );
     let mut unknown_bad_mac = unknown.clone();
     unknown_bad_mac[49] ^= 1;
@@ -650,21 +627,19 @@ fn main() {
         now,
         raw.bind,
         Reject::UnknownKey,
-        true,
     );
     {
         // key 1 rotated out of the ring: challenge under key 1, ring holds only key 2.
         let keys = json!([{"key_id": 2, "key": hex(&key_bytes(2))}]);
-        g.verify_case(
-            "verify-unknown-key-rotated-out",
+        g.verify_case(VerifyCase {
+            id: "verify-unknown-key-rotated-out",
             keys,
             now,
-            raw.bind,
-            &base_ch,
-            &good_sol,
-            reject_expect(Reject::UnknownKey),
-            true,
-        );
+            bind: raw.bind,
+            challenge: &base_ch,
+            solution: &good_sol,
+            expect: reject_expect(Reject::UnknownKey),
+        });
     }
 
     let mut bad_mac = base_ch.clone();
@@ -676,7 +651,6 @@ fn main() {
         now,
         raw.bind,
         Reject::BadMac,
-        true,
     );
     let mut lowered = base_ch.clone();
     lowered[3] = 1; // claim an easier target without re-signing
@@ -687,7 +661,6 @@ fn main() {
         now,
         raw.bind,
         Reject::BadMac,
-        true,
     );
     let wrong_key = raw.signed_with(&key_bytes(2));
     g.reject(
@@ -697,7 +670,6 @@ fn main() {
         now,
         raw.bind,
         Reject::BadMac,
-        true,
     );
     g.reject(
         "verify-bad-mac-and-expired-is-bad-mac",
@@ -706,7 +678,6 @@ fn main() {
         BASE + 61,
         raw.bind,
         Reject::BadMac,
-        true,
     );
 
     g.reject(
@@ -716,7 +687,6 @@ fn main() {
         BASE + 61,
         raw.bind,
         Reject::Expired,
-        true,
     );
     g.reject(
         "verify-expired-one-second-before-issued-at",
@@ -725,7 +695,6 @@ fn main() {
         BASE - 1,
         raw.bind,
         Reject::Expired,
-        true,
     );
     g.reject(
         "verify-expired-long-after",
@@ -734,7 +703,6 @@ fn main() {
         BASE + 100_000,
         raw.bind,
         Reject::Expired,
-        true,
     );
     let other_bind = bind_of("other");
     g.reject(
@@ -744,7 +712,6 @@ fn main() {
         BASE + 61,
         other_bind,
         Reject::Expired,
-        false,
     );
     let fail_sol = bad_nonce.to_be_bytes();
     g.reject(
@@ -754,7 +721,6 @@ fn main() {
         BASE + 61,
         raw.bind,
         Reject::Expired,
-        true,
     );
 
     g.reject(
@@ -764,7 +730,6 @@ fn main() {
         now,
         other_bind,
         Reject::BindMismatch,
-        false,
     );
     g.reject(
         "verify-bind-mismatch-and-below-target-is-bind-mismatch",
@@ -773,7 +738,6 @@ fn main() {
         now,
         other_bind,
         Reject::BindMismatch,
-        false,
     );
 
     g.reject(
@@ -783,7 +747,6 @@ fn main() {
         now,
         raw.bind,
         Reject::BelowTarget,
-        true,
     );
     let hard = Raw {
         bits: 255,
@@ -797,11 +760,9 @@ fn main() {
         now,
         raw.bind,
         Reject::BelowTarget,
-        true,
     );
 
     // run the implementation over every case; abort on disagreement
-    let mut implementation_ring = KeyRing::new();
     for case in &g.cases {
         if case["op"] != "verify" {
             continue;
@@ -812,7 +773,6 @@ fn main() {
             let kb: [u8; 32] = unhex(k["key"].as_str().unwrap()).try_into().unwrap();
             ring.insert(KeyId::new(kid), Key::new(kb)).unwrap();
         }
-        implementation_ring = ring.clone();
         let bind: [u8; 16] = unhex(case["bind"].as_str().unwrap()).try_into().unwrap();
         let got = verify(
             &ring,
@@ -840,7 +800,6 @@ fn main() {
             case["id"]
         );
     }
-    let _ = implementation_ring;
 
     let doc = json!({"format": 1, "spec": "pow-v1", "cases": g.cases});
     let mut text = serde_json::to_string_pretty(&doc).unwrap();
@@ -861,20 +820,23 @@ fn main() {
         // verify_any: now (8) | flags (1) | challenge length (1) | challenge | solution.
         // flags bit 0: recompute the MAC with test key 1; bit 1: use the challenge's own bind.
         let mut seeds = Vec::new();
-        for (ch, sol, bind, now, bind_matches) in &g.verify_inputs {
-            let mut flags = 0u8;
-            if *bind_matches && ch.len() >= 34 && ch[18..34] == bind[..] {
-                flags |= 2;
-            }
+        for (ch, sol, bind, now) in &g.verify_inputs {
             let Ok(len) = u8::try_from(ch.len()) else {
                 continue;
             };
-            let mut seed = now.to_be_bytes().to_vec();
-            seed.push(flags);
-            seed.push(len);
-            seed.extend_from_slice(ch);
-            seed.extend_from_slice(sol);
-            seeds.push(seed);
+            let own_bind = ch.len() >= 34 && ch[18..34] == bind[..];
+            // The raw seed, and for 50-byte challenges a variant whose MAC the
+            // harness recomputes so the fuzzer starts past the MAC check.
+            let flag_sets: &[u8] = if ch.len() == 50 { &[0, 1] } else { &[0] };
+            for &remac in flag_sets {
+                let flags = remac | if own_bind { 2 } else { 0 };
+                let mut seed = now.to_be_bytes().to_vec();
+                seed.push(flags);
+                seed.push(len);
+                seed.extend_from_slice(ch);
+                seed.extend_from_slice(sol);
+                seeds.push(seed);
+            }
         }
         write_set("verify_any", seeds);
     }

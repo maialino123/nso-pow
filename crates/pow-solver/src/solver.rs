@@ -42,8 +42,9 @@ pub enum SolverError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]
 pub enum Step {
-    /// Budget used up, range not finished. `permille` is the fraction of the
-    /// range tried so far, 0 to 999.
+    /// Budget used up, range not finished. `permille` is progress against the
+    /// expected work `2^bits`, 0 to 999; it stays at 999 when the search runs
+    /// past the expected work without a hit.
     Pending {
         /// Progress in thousandths.
         permille: u16,
@@ -135,7 +136,7 @@ impl Solver {
         let mut budget_used = 0u64;
         while budget_used < budget {
             self.input[CHALLENGE_LEN..].copy_from_slice(&self.next.to_be_bytes());
-            self.tried += 1;
+            self.tried = self.tried.saturating_add(1);
             if meets_target(&hash_input(&self.input), self.bits) {
                 let solution = Solution::new(Nonce::new(self.next));
                 self.state = State::Solved(solution);

@@ -1,7 +1,6 @@
 //! Verify latency and solve-rate measurement.
 
 use std::hint::black_box;
-use std::io::Write as _;
 use std::time::Instant;
 
 use nso_pow::{
@@ -12,6 +11,8 @@ use pow_solver::{MemLimit, Solver, Step};
 use serde_json::{Value, json};
 
 use crate::env;
+use crate::error::BenchError;
+use crate::print_line;
 
 const NOW: u64 = 1_700_000_000;
 const BATCH: usize = 1_000;
@@ -27,7 +28,7 @@ struct Case {
     now: UnixSecs,
 }
 
-fn cases(ring: &KeyRing) -> Result<Vec<Case>, String> {
+fn cases(ring: &KeyRing) -> Result<Vec<Case>, BenchError> {
     let bind = Bind::new([7; 16]);
     let ch = issue(
         ring,
@@ -42,16 +43,16 @@ fn cases(ring: &KeyRing) -> Result<Vec<Case>, String> {
         },
         UnixSecs::new(NOW),
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| BenchError::Setup(e.to_string()))?;
     let good = ch.as_bytes().to_vec();
     let solved = (0u64..1_000_000)
         .map(Nonce::new)
         .find(|n| ch.is_solved_by(*n))
-        .ok_or("no nonce")?;
+        .ok_or_else(|| BenchError::Setup("no nonce".to_string()))?;
     let unsolved = (0u64..1_000_000)
         .map(Nonce::new)
         .find(|n| !ch.is_solved_by(*n))
-        .ok_or("no nonce")?;
+        .ok_or_else(|| BenchError::Setup("no nonce".to_string()))?;
     let (sol, bad_sol) = (
         Solution::new(solved).to_bytes(),
         Solution::new(unsolved).to_bytes(),
@@ -119,7 +120,7 @@ fn time_case(ring: &KeyRing, case: &Case) -> Value {
 /// Hashes per second on one thread: a solver at 255 bits never hits, so every
 /// step is pure search. This is the honest single-hash client; an attacker
 /// using multi-lane SIMD hashing is faster per thread.
-fn solve_rate(ring: &KeyRing) -> Result<Value, String> {
+fn solve_rate(ring: &KeyRing) -> Result<Value, BenchError> {
     let ch = issue(
         ring,
         &IssueRequest {
@@ -133,18 +134,20 @@ fn solve_rate(ring: &KeyRing) -> Result<Value, String> {
         },
         UnixSecs::new(NOW),
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| BenchError::Setup(e.to_string()))?;
     let mut rates = Vec::new();
     for _ in 0..5 {
         let mut solver = Solver::new(&ch, MemLimit::new(Solver::required_memory()))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| BenchError::Setup(e.to_string()))?;
         let start = Instant::now();
         let step = solver.step(1 << 23);
         let secs = start.elapsed().as_secs_f64();
         if !matches!(step, Step::Pending { .. }) {
-            return Err("solver finished unexpectedly".to_string());
+            return Err(BenchError::Setup(
+                "solver finished unexpectedly".to_string(),
+            ));
         }
-        let tried = u32::try_from(solver.tried()).map_err(|e| e.to_string())?;
+        let tried = u32::try_from(solver.tried()).map_err(|e| BenchError::Setup(e.to_string()))?;
         rates.push(f64::from(tried) / secs / 1e6);
     }
     rates.sort_by(f64::total_cmp);
@@ -155,18 +158,18 @@ fn solve_rate(ring: &KeyRing) -> Result<Value, String> {
     }))
 }
 
-pub(crate) fn run(args: &[String]) -> Result<(), String> {
+pub(crate) fn run() -> Result<(), BenchError> {
     let mut ring = KeyRing::new();
     ring.insert(KeyId::new(1), Key::new([1; 32]))
-        .map_err(|e| e.to_string())?;
-    let load_before = env::load_sample();
+        .map_err(|e| BenchError::Setup(e.to_string()))?;
+    let load_before = env::load_sample()?;
     let mut classes = serde_json::Map::new();
     for case in cases(&ring)? {
         classes.insert(case.name.to_string(), time_case(&ring, &case));
     }
     let rate = solve_rate(&ring)?;
     let doc = json!({
-        "environment": env::environment(args),
+        "environment": env::environment("pow-bench run"),
         "method": {
             "verify": "batch-mean",
             "batch": BATCH, "batches": BATCHES, "warmup_batches": WARMUP_BATCHES,
@@ -175,8 +178,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
         "load_before": load_before,
         "verify": classes,
         "solve_rate": rate,
-        "load_after": env::load_sample(),
+        "load_after": env::load_sample()?,
     });
-    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
-    writeln!(std::io::stdout().lock(), "{text}").map_err(|e| e.to_string())
+    print_line(&serde_json::to_string_pretty(&doc)?)
 }

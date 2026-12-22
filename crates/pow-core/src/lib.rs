@@ -11,9 +11,9 @@
 //!
 //! # Features
 //!
-//! * `verifier` (default): [`KeyRing`], [`issue`], [`verify`] and the [`Bind`]
+//! * `verifier` (off by default): `KeyRing`, `issue`, `verify` and the `Bind`
 //!   constructors. Without it the crate holds the codec and the puzzle check
-//!   only, which is what a solver links.
+//!   only, which is what a solver links; the edge and the web enable it.
 
 #![forbid(unsafe_code)]
 

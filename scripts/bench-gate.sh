@@ -16,14 +16,17 @@ cd "$(dirname "$0")/.."
     echo "bench-gate: set NSO_POW_HOST_ID to an owner-neutral host label (for example m1max-dev-1)" >&2
     exit 2
 }
-host=$(printf '%s' "$NSO_POW_HOST_ID" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-' | sed 's/^-*//; s/-*$//')
+host=$(cargo run -q --release -p pow-bench --locked -- host-id)
 baseline="bench/baseline/$host.json"
 target=${CARGO_TARGET_DIR:-target}
 
+load_before=$(mktemp)
+trap 'rm -f "$load_before"' EXIT
+cargo run -q --release -p pow-bench --locked -- load >"$load_before"
 cargo bench -p pow-core --bench verify --locked -- --noplot >/dev/null
 if [ "${1:-}" = "--update" ]; then
     mkdir -p bench/baseline
-    cargo run -q --release -p pow-bench --locked -- baseline "$target/criterion" >"$baseline"
+    cargo run -q --release -p pow-bench --locked -- baseline "$target/criterion" "$load_before" >"$baseline"
     echo "bench-gate: wrote $baseline"
     exit 0
 fi

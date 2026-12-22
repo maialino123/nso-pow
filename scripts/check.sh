@@ -61,11 +61,20 @@ step unsafe
 # counting-allocator test target (a tests/ file, not scanned here) and, from the
 # bindings crates on, the single `unsafe impl ExtensionLibrary` line in the root
 # file of pow-godot and the code wasm-bindgen generates in pow-wasm.
-unsafe_hits=$(grep -rnE '(^|[^[:alnum:]_"/])unsafe[[:space:]]*(fn|impl|trait|extern|\{)' crates/*/src --include='*.rs' |
+unsafe_hits=$(grep -rnE '(^|[^[:alnum:]_"/])unsafe[[:space:]]*(fn|impl|trait|extern|\{)' crates fuzz/fuzz_targets --include='*.rs' |
+    grep -vE '^crates/pow-core/tests/verify_alloc\.rs:' |
     grep -vE '^crates/pow-godot/src/lib\.rs:[0-9]+:unsafe impl ExtensionLibrary for ' |
     grep -vE '^crates/pow-wasm/' || true)
 [ -z "$unsafe_hits" ] || fail "unsafe code outside the documented exceptions:
 $unsafe_hits"
+# Only the counting-allocator test and the two binding crates may mention the
+# unsafe_code lint at all (to allow it); every other crate root forbids it.
+allow_hits=$(grep -rln 'unsafe_code' crates fuzz/fuzz_targets --include='*.rs' |
+    grep -vE '^crates/[^/]+/src/(lib|main)\.rs$' |
+    grep -vE '^crates/pow-core/tests/verify_alloc\.rs$' |
+    grep -vE '^crates/(pow-godot|pow-wasm)/' || true)
+[ -z "$allow_hits" ] || fail "unsafe_code is mentioned outside the documented exceptions:
+$allow_hits"
 for root in crates/*/src/lib.rs crates/*/src/main.rs; do
     [ -f "$root" ] || continue
     case "$root" in
@@ -73,6 +82,11 @@ for root in crates/*/src/lib.rs crates/*/src/main.rs; do
     esac
     grep -q '^#!\[forbid(unsafe_code)\]' "$root" || fail "$root lacks #![forbid(unsafe_code)]"
 done
+
+step fuzz-crate
+# The fuzz targets must keep compiling against the public API (they are only run
+# by hand, so nothing else would notice). `cargo check` needs no sanitizer.
+cargo check --manifest-path fuzz/Cargo.toml --locked
 
 step vectors-pin
 pin=vectors/pow-v1-vectors.json.sha256

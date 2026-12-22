@@ -4,6 +4,8 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
+use crate::error::BenchError;
+
 fn capture(program: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(program).args(args).output().ok()?;
     out.status
@@ -42,11 +44,11 @@ pub(crate) fn host_id() -> String {
         return slug(&id);
     }
     let hostname = capture("hostname", &[]).unwrap_or_default();
-    let hash = nso_pow_hash8(&hostname);
+    let hash = hostname_hash8(&hostname);
     format!("{}-{hash}", slug(&cpu_brand()))
 }
 
-fn nso_pow_hash8(text: &str) -> String {
+fn hostname_hash8(text: &str) -> String {
     // FNV-1a: a stable, dependency-free label, not a security boundary.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in text.bytes() {
@@ -57,8 +59,9 @@ fn nso_pow_hash8(text: &str) -> String {
 }
 
 /// Numeric host-load sample: `ak host status` figures plus the 1-minute load
-/// average. Raw output is never stored.
-pub(crate) fn load_sample() -> Value {
+/// average. Raw output is never stored. A field that cannot be read is an error:
+/// a load sample with holes is not evidence.
+pub(crate) fn load_sample() -> Result<Value, BenchError> {
     let status = capture("ak", &["host", "status"]).unwrap_or_default();
     let mut cpu_busy = None;
     let mut cores = None;
@@ -70,7 +73,7 @@ pub(crate) fn load_sample() -> Value {
                 cpu_busy = pct.trim_end_matches('%').parse::<f64>().ok();
                 cores = n.parse::<u64>().ok();
             }
-            ["memory", pct, "used", ..] => mem_used = pct.trim_end_matches('%').parse::<f64>().ok(),
+            ["memory", pct, ..] => mem_used = pct.trim_end_matches('%').parse::<f64>().ok(),
             _ => {}
         }
     }
@@ -84,10 +87,17 @@ pub(crate) fn load_sample() -> Value {
             .parse::<f64>()
             .ok()
     });
-    json!({ "cpu_busy_pct": cpu_busy, "cores": cores, "memory_used_pct": mem_used, "load_avg_1m": load_1m })
+    Ok(json!({
+        "cpu_busy_pct": cpu_busy.ok_or(BenchError::LoadSample("cpu_busy_pct"))?,
+        "cores": cores.ok_or(BenchError::LoadSample("cores"))?,
+        "memory_used_pct": mem_used.ok_or(BenchError::LoadSample("memory_used_pct"))?,
+        "load_avg_1m": load_1m.ok_or(BenchError::LoadSample("load_avg_1m"))?,
+    }))
 }
 
-pub(crate) fn environment(command: &[String]) -> Value {
+/// Host evidence for a result file. `command` is what the reader can re-run; it
+/// never carries a local path.
+pub(crate) fn environment(command: &str) -> Value {
     json!({
         "host_id": host_id(),
         "cpu": cpu_brand(),
@@ -95,6 +105,6 @@ pub(crate) fn environment(command: &[String]) -> Value {
         "arch": std::env::consts::ARCH,
         "toolchain": capture("rustc", &["-V"]),
         "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
-        "command": command.join(" "),
+        "command": command,
     })
 }

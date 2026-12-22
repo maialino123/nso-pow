@@ -8,7 +8,7 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 
 | Item | Decision |
 |---|---|
-| STD-1.1 | adopted: `verify` and `Solver::step` are the hot path; they allocate nothing (`verify_alloc` for verify; the solver loop is stack-only). |
+| STD-1.1 | adopted: `verify` and `Solver::step` are the hot path; they allocate nothing. `verify_alloc` proves it for `verify`; `Solver::step` owns a fixed-size struct and contains no allocating call (by construction and review, not by a second counting-allocator target, so the unsafe allow-list stays at one file). |
 | STD-1.2 | adopted: everything is borrowed or `Copy`; no `Arc`/`Rc`. |
 | STD-1.3 | n/a: no futures. |
 | STD-1.4 | n/a: no timers. |
@@ -28,7 +28,7 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-4.2 | adopted: no `Drop` impls. |
 | STD-4.3 | n/a: no tasks or threads (`Solver::split` returns solvers; the caller owns threads). |
 | STD-4.4 | n/a: no locks; the library does not choose `panic`. |
-| STD-5.1 | adopted: `thiserror` enums (`Reject`, `IssueError`, `KeyRingError`, `BindError`, `SolverError`); no `String` errors, no `anyhow`. |
+| STD-5.1 | adopted: `thiserror` enums (`Reject`, `IssueError`, `KeyRingError`, `SolverError`, and `BenchError` in `pow-bench`); no `String` errors, no `anyhow`. |
 | STD-5.2 | n/a: no connections. `Reject` maps to exactly one metric label (`Reject::label`). |
 | STD-5.3 | adopted: no `let _ =` on a `Result`; `#[must_use]` on decisions. |
 | STD-6.1 | adopted: newtypes `Difficulty`, `Nonce`, `KeyId`, `UnixSecs`, `TtlSecs`, `Salt`, `Bind`, `MemLimit`; a point in time is `UnixSecs`, never a bare integer in an API; `#[repr(u8)] enum Reject`. |
@@ -42,8 +42,8 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-8.1 | adopted: `[workspace.lints]` is the only source; `lints.workspace = true` in every crate; in-code lint attributes are `#![forbid(unsafe_code)]` in crate roots, and crate-level `#![allow(...)]` only in test targets (`tests/*.rs`, `benches/*.rs`), which STD-8.1 permits ("`#[allow]` on `#[cfg(test)]` code, test targets"), plus the same in the `examples/gen-vectors.rs` tooling target, which is an `nso-pow` choice named here (it is test tooling, never shipped). The counting-allocator test additionally has `#![allow(unsafe_code)]` (STD-8.3/9.4). |
 | STD-8.2 | adopted: `rust-toolchain.toml`, `rust-version`, `--locked` everywhere, `cargo deny check`. |
 | STD-8.3 | adopted with one written exception (section "STD-8.3 exception"). |
-| STD-9.1 | adopted for the one state machine, `Solver` (property tests: split ranges disjoint and covering; a solved solution always verifies); `verify` is a pure function covered by `verify_props`. |
-| STD-9.2 | adopted: fuzz targets `decode_challenge`, `decode_solution`, `verify_any`, committed corpora. |
+| STD-9.1 | adopted for the one state machine, `Solver` (property tests: split ranges disjoint and covering; random `step` / `split` sequences keep `tried` non-decreasing, `remaining` shrinking, `Solved` / `Exhausted` sticky; every solved nonce verifies); `verify` is a pure function covered by `verify_props`. |
+| STD-9.2 | adopted with one deviation: fuzz targets `decode_challenge`, `decode_solution`, `verify_any`, committed corpora; `check.sh` compiles the fuzz crate (`cargo check --manifest-path fuzz/Cargo.toml`) so it cannot rot, and `scripts/fuzz.sh` runs them, by hand before a release and in any PR that touches a decoder. No scheduled run: the repository has no always-on runner and hosted minutes follow the cost hygiene of ADR 0011 (an owner call; a scheduled workflow is a one-file addition). |
 | STD-9.3 | n/a: new code, nothing moved. |
 | STD-9.4 | adopted: `tests/verify_alloc.rs`. |
 | STD-9.5 | adopted: `now` injected, no sleeps; the proptest is bounded by case count. |
@@ -113,7 +113,7 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
 - MSRV for consumers (the edge's build links this crate): **Rust 1.100.1** (`rust-version = "1.100.1"`), recorded in the first tag's notes.
 - Lints (`[workspace.lints]`): rust `unsafe_code = "deny"`, `unreachable_pub`, `missing_docs`, `rust_2018_idioms`,
   `unused_must_use`-class defaults; clippy `pedantic` (priority -1) plus `unwrap_used`, `expect_used`, `panic`,
-  `indexing_slicing`, `todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr`, `undocumented_unsafe_blocks`
+  `todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr`, `undocumented_unsafe_blocks`
   at deny or warn; test targets (`tests/*.rs`, `benches/*.rs`, `examples/*.rs`) carry a crate-level
   `#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::print_stdout, ...)]` as STD-8.1 permits for test
   targets, and `clippy.toml` allows the same inside `#[test]` functions and `#[cfg(test)]` modules. Clippy runs with

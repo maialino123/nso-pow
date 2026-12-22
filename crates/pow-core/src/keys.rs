@@ -11,7 +11,7 @@ use crate::KeyId;
 pub const MAX_KEYS: usize = 8;
 
 /// A 32-byte MAC key. Its `Debug` output is redacted and there is no getter.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Key([u8; 32]);
 
 impl Key {
@@ -130,8 +130,11 @@ mod tests {
         ring.insert(KeyId::new(1), key(1)).unwrap();
         ring.insert(KeyId::new(2), key(2)).unwrap();
         assert_eq!(ring.len(), 2);
-        assert_eq!(ring.get(KeyId::new(2)), Some(&key(2)));
-        assert_eq!(ring.get(KeyId::new(3)), None);
+        assert!(
+            ring.get(KeyId::new(2))
+                .is_some_and(|k| k.as_array() == &[2; 32])
+        );
+        assert!(ring.get(KeyId::new(3)).is_none());
         assert!(!ring.is_empty());
         assert!(ring.remove(KeyId::new(1)));
         assert!(!ring.remove(KeyId::new(1)));
@@ -151,7 +154,10 @@ mod tests {
             ring.insert(KeyId::new(1), key(9)),
             Err(KeyRingError::Duplicate(KeyId::new(1)))
         );
-        assert_eq!(ring.get(KeyId::new(1)), Some(&key(1)));
+        assert!(
+            ring.get(KeyId::new(1))
+                .is_some_and(|k| k.as_array() == &[1; 32])
+        );
     }
 
     #[test]

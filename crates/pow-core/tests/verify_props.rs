@@ -164,7 +164,17 @@ fn solving_nonce(ch: &[u8], bits: u8) -> u64 {
         .unwrap_or(0)
 }
 
-fn check(sc: &Scenario) -> Result<(), TestCaseError> {
+/// Everything `verify` is called with for one scenario, after the faults.
+struct Built {
+    ring: KeyRing,
+    ring_pairs: Vec<(u8, [u8; 32])>,
+    challenge: Vec<u8>,
+    solution: Vec<u8>,
+    bind: [u8; 16],
+    now: u64,
+}
+
+fn build(sc: &Scenario) -> Result<Built, TestCaseError> {
     let key_ids = [1u8, 2u8];
     let ring_pairs: Vec<(u8, [u8; 32])> = key_ids.iter().copied().zip(sc.keys).collect();
     let mut ring = KeyRing::new();
@@ -235,10 +245,27 @@ fn check(sc: &Scenario) -> Result<(), TestCaseError> {
         4 => ch[idx % 3] = ch[idx % 3].wrapping_add(1),
         _ => {}
     }
+    Ok(Built {
+        ring,
+        ring_pairs,
+        challenge: ch,
+        solution: sol,
+        bind,
+        now,
+    })
+}
 
-    let want = reference(&ring_pairs, &ch, &sol, &bind, now);
-    let got = verify(&ring, &ch, &sol, &Bind::new(bind), UnixSecs::new(now))
-        .map(|v| (v.challenge_id, v.expires_at.get()));
+fn check(sc: &Scenario) -> Result<(), TestCaseError> {
+    let b = build(sc)?;
+    let want = reference(&b.ring_pairs, &b.challenge, &b.solution, &b.bind, b.now);
+    let got = verify(
+        &b.ring,
+        &b.challenge,
+        &b.solution,
+        &Bind::new(b.bind),
+        UnixSecs::new(b.now),
+    )
+    .map(|v| (v.challenge_id, v.expires_at.get()));
     prop_assert_eq!(got, want);
     Ok(())
 }
@@ -257,11 +284,12 @@ fn verify_agrees_with_the_reference_predicate() {
 
 #[test]
 fn every_outcome_class_is_actually_generated() {
-    // Guards the generator: the property is only worth something if accepts and
-    // every reject class occur in numbers.
+    // Guards the generator: the property is only worth something if the accept
+    // path and every reject class occur in numbers. Counts the oracle's outcome
+    // over the very scenarios `check` runs, faults included.
     let mut runner = TestRunner::new_with_rng(
         Config {
-            cases: 2_000,
+            cases: 3_000,
             failure_persistence: None,
             ..Config::default()
         },
@@ -270,37 +298,9 @@ fn every_outcome_class_is_actually_generated() {
     let counts = std::cell::RefCell::new(std::collections::BTreeMap::<String, u32>::new());
     runner
         .run(&scenario(), |sc| {
-            let ring_pairs = [(1u8, sc.keys[0]), (2u8, sc.keys[1])];
-            let mut ring = KeyRing::new();
-            for (id, key) in ring_pairs {
-                ring.insert(KeyId::new(id), Key::new(key)).unwrap();
-            }
-            let request = IssueRequest {
-                key_id: KeyId::new(ring_pairs[sc.signer].0),
-                puzzle: Puzzle::Blake3 {
-                    bits: Difficulty::new(sc.bits),
-                },
-                bind: Bind::new(sc.bind),
-                ttl: TtlSecs::new(sc.ttl),
-                salt: Salt::new(sc.salt),
-            };
-            let ch = issue(&ring, &request, UnixSecs::new(u64::from(sc.issued_at))).unwrap();
-            let nonce = if sc.use_solving_nonce {
-                solving_nonce(ch.as_bytes(), sc.bits)
-            } else {
-                sc.random_nonce
-            };
-            let mut ch = ch.as_bytes().to_vec();
-            if sc.mac_fault == 1 {
-                ch[40] ^= 1;
-            }
-            let outcome = match reference(
-                &ring_pairs,
-                &ch,
-                &nonce.to_be_bytes(),
-                &sc.bind,
-                u64::from(sc.issued_at),
-            ) {
+            let b = build(&sc)?;
+            let outcome = match reference(&b.ring_pairs, &b.challenge, &b.solution, &b.bind, b.now)
+            {
                 Ok(_) => "ok".to_string(),
                 Err(e) => format!("{e:?}"),
             };
@@ -309,10 +309,19 @@ fn every_outcome_class_is_actually_generated() {
         })
         .unwrap();
     let counts = counts.into_inner();
-    for name in ["ok", "BadMac", "BelowTarget"] {
+    for name in [
+        "ok",
+        "Malformed",
+        "UnsupportedVersion",
+        "UnknownKey",
+        "BadMac",
+        "Expired",
+        "BindMismatch",
+        "BelowTarget",
+    ] {
         assert!(
-            counts.get(name).copied().unwrap_or(0) > 50,
-            "{name}: {counts:?}"
+            counts.get(name).copied().unwrap_or(0) >= 30,
+            "{name} is under-generated: {counts:?}"
         );
     }
 }

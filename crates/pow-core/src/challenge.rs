@@ -65,7 +65,7 @@ impl Puzzle {
 /// A decoded challenge. Holds the exact 50 wire bytes; every accessor reads them.
 ///
 /// Decoding checks the layout (length, `ver`, `alg`, `param_set`) but not the
-/// MAC: only the issuer's key ring can do that, in [`crate::verify`].
+/// MAC: only the issuer's key ring can do that, in `verify`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Challenge {
     bytes: [u8; CHALLENGE_LEN],
