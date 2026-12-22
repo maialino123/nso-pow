@@ -26,20 +26,14 @@ pub fn digest(challenge: &Challenge, nonce: Nonce) -> [u8; 32] {
 /// byte 0, are all zero.
 #[must_use]
 pub fn meets_target(digest: &[u8; 32], bits: Difficulty) -> bool {
-    let mut remaining = u32::from(bits.get());
+    let mut zeros = 0u32;
     for &byte in digest {
-        if remaining == 0 {
-            return true;
-        }
-        if remaining < 8 {
-            return byte.leading_zeros() >= remaining;
-        }
+        zeros += byte.leading_zeros();
         if byte != 0 {
-            return false;
+            break;
         }
-        remaining -= 8;
     }
-    remaining == 0
+    zeros >= u32::from(bits.get())
 }
 
 #[cfg(test)]

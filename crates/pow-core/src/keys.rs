@@ -132,9 +132,15 @@ mod tests {
         assert_eq!(ring.len(), 2);
         assert_eq!(ring.get(KeyId::new(2)), Some(&key(2)));
         assert_eq!(ring.get(KeyId::new(3)), None);
+        assert!(!ring.is_empty());
         assert!(ring.remove(KeyId::new(1)));
         assert!(!ring.remove(KeyId::new(1)));
         assert_eq!(ring.len(), 1);
+        assert!(
+            !ring.contains(KeyId::new(1)),
+            "remove dropped the wrong key"
+        );
+        assert!(ring.contains(KeyId::new(2)), "remove dropped the wrong key");
     }
 
     #[test]

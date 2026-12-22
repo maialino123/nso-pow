@@ -42,7 +42,7 @@ run_test() {
 }
 
 # Sanity: the unmutated tree passes all three tests, so a failure below is the patch's doing.
-git worktree add --detach "$scratch/wt-base" HEAD >/dev/null
+git worktree add -q --detach "$scratch/wt-base" HEAD >/dev/null
 for t in verify_props vectors verify_alloc; do
     if ! out=$(run_test "$scratch/wt-base" "$t"); then
         echo "$out" | tail -20 >&2
@@ -60,7 +60,7 @@ for entry in $mutants; do
         exit 1
     }
     wt="$scratch/wt-$name"
-    git worktree add --detach "$wt" HEAD >/dev/null
+    git worktree add -q --detach "$wt" HEAD >/dev/null
     git -C "$wt" apply --check "$patch" || {
         echo "planted: $name does not apply to HEAD" >&2
         exit 1
