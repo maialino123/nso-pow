@@ -25,6 +25,8 @@ thiserror.workspace = true
 [dev-dependencies]
 # Tests, benches and examples always exercise the verifier.
 pow-core = { path = ".", features = ["verifier"] }
+serde_json.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

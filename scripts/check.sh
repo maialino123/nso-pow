@@ -81,4 +81,15 @@ LC_ALL=C grep -Eq '^[0-9a-f]{64}$' "$pin" || fail "$pin must be lowercase hex"
 [ "$(sha256_of vectors/pow-v1-vectors.json)" = "$(cut -c1-64 "$pin")" ] ||
     fail "vectors/pow-v1-vectors.json does not match its pin"
 
+# BEGIN determinism
+step vectors-determinism
+regenerated=$(mktemp)
+cargo run -q -p pow-solver --example gen-vectors --locked -- "$regenerated"
+if ! cmp -s "$regenerated" vectors/pow-v1-vectors.json; then
+    rm -f "$regenerated"
+    fail "regenerating the vectors gives different bytes (run sh scripts/gen-vectors.sh)"
+fi
+rm -f "$regenerated"
+# END determinism
+
 echo "check: OK"

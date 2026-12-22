@@ -14,8 +14,10 @@ pow-core.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+blake3.workspace = true
 pow-core = { workspace = true, features = ["verifier"] }
 proptest.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
