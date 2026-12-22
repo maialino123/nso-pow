@@ -58,7 +58,7 @@ sh scripts/loc-cap.sh
 
 step unsafe
 # Unsafe code is allowed only where the repository standard names it: the
-# counting-allocator test target (a tests/ file, not scanned here) and, from the
+# counting-allocator test target (scanned, then excluded by the filter below) and, from the
 # bindings crates on, the single `unsafe impl ExtensionLibrary` line in the root
 # file of pow-godot. Code that wasm-bindgen generates is macro output, so it
 # appears in no source file and needs no exemption here; the crate-root rule
