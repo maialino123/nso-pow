@@ -15,7 +15,16 @@ name = "nso_pow"
 default = []
 # Key ring, MAC, `issue`, `verify` and the binding constructors. Without it the
 # crate is the codec and the puzzle check only, which is all a solver needs.
-verifier = []
+verifier = ["dep:subtle"]
+
+[dependencies]
+blake3.workspace = true
+subtle = { workspace = true, optional = true }
+thiserror.workspace = true
+
+[dev-dependencies]
+# Tests, benches and examples always exercise the verifier.
+pow-core = { path = ".", features = ["verifier"] }
 
 [lints]
 workspace = true

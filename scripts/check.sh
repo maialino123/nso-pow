@@ -27,6 +27,26 @@ cargo fmt --all --check
 step clippy
 cargo clippy --workspace --all-targets --locked -- -D warnings
 
+# BEGIN role-split
+step clippy-without-verifier
+cargo clippy -p pow-core --no-default-features --locked -- -D warnings
+
+step solver-build
+cargo build -p pow-solver --locked
+
+step role-split
+# `cargo test --workspace` unifies features, so the no-verifier configuration
+# would never compile by accident; these checks make the role split a fact.
+solver_tree=$(cargo tree -p pow-solver -e normal,features --locked)
+if printf '%s\n' "$solver_tree" | grep -Eq 'verifier|subtle'; then
+    fail "pow-solver links the verifier (or subtle)"
+fi
+edge_tree=$(cargo tree -p pow-core -F verifier -e normal,features --locked)
+if printf '%s\n' "$edge_tree" | grep -q 'pow-solver'; then
+    fail "pow-core with the verifier depends on pow-solver"
+fi
+# END role-split
+
 step test
 cargo test --workspace --locked
 
