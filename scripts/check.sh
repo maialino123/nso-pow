@@ -1,0 +1,64 @@
+#!/bin/sh
+# The nso-pow gate. Run it before every upload: sh scripts/check.sh
+# Prints `check: OK` last, only when every step passed.
+set -eu
+cd "$(dirname "$0")/.."
+
+fail() {
+    echo "check: FAILED: $*" >&2
+    exit 1
+}
+
+step() {
+    echo "check: $*"
+}
+
+sha256_of() {
+    if command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | cut -d' ' -f1
+    else
+        sha256sum "$1" | cut -d' ' -f1
+    fi
+}
+
+step fmt
+cargo fmt --all --check
+
+step clippy
+cargo clippy --workspace --all-targets --locked -- -D warnings
+
+step test
+cargo test --workspace --locked
+
+step deny
+cargo deny check
+
+step loc-cap
+sh scripts/loc-cap.sh
+
+step unsafe
+# Unsafe code is allowed only where the repository standard names it: the
+# counting-allocator test target (a tests/ file, not scanned here) and, from the
+# bindings crates on, the single `unsafe impl ExtensionLibrary` line in the root
+# file of pow-godot and the code wasm-bindgen generates in pow-wasm.
+unsafe_hits=$(grep -rnE '(^|[^[:alnum:]_"/])unsafe[[:space:]]*(fn|impl|trait|extern|\{)' crates/*/src --include='*.rs' |
+    grep -vE '^crates/pow-godot/src/lib\.rs:[0-9]+:unsafe impl ExtensionLibrary for ' |
+    grep -vE '^crates/pow-wasm/' || true)
+[ -z "$unsafe_hits" ] || fail "unsafe code outside the documented exceptions:
+$unsafe_hits"
+for root in crates/*/src/lib.rs crates/*/src/main.rs; do
+    [ -f "$root" ] || continue
+    case "$root" in
+        crates/pow-godot/* | crates/pow-wasm/*) continue ;;
+    esac
+    grep -q '^#!\[forbid(unsafe_code)\]' "$root" || fail "$root lacks #![forbid(unsafe_code)]"
+done
+
+step vectors-pin
+pin=vectors/pow-v1-vectors.json.sha256
+[ "$(wc -c <"$pin" | tr -d ' ')" = 65 ] || fail "$pin must be 64 hex characters and a newline (65 bytes)"
+LC_ALL=C grep -Eq '^[0-9a-f]{64}$' "$pin" || fail "$pin must be lowercase hex"
+[ "$(sha256_of vectors/pow-v1-vectors.json)" = "$(cut -c1-64 "$pin")" ] ||
+    fail "vectors/pow-v1-vectors.json does not match its pin"
+
+echo "check: OK"
