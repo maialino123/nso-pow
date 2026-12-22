@@ -56,7 +56,7 @@ pub(crate) fn baseline(args: &[String]) -> Result<(), BenchError> {
         )));
     }
     let doc = json!({
-        "environment": env::environment("sh scripts/bench-gate.sh --update"),
+        "environment": env::environment("sh scripts/bench-gate.sh --update")?,
         "load_before": read_json(load_before)?,
         "load_after": env::load_sample()?,
         "unit": "median ns per call (criterion)",
@@ -65,13 +65,15 @@ pub(crate) fn baseline(args: &[String]) -> Result<(), BenchError> {
     print_line(&serde_json::to_string_pretty(&doc)?)
 }
 
-/// `pow-bench gate <baseline.json> <criterion-dir> [max-regress-pct]`
+/// `pow-bench gate <baseline.json> <criterion-dir> <load-before.json> [max-regress-pct]`
 pub(crate) fn gate(args: &[String]) -> Result<(), BenchError> {
-    let (Some(baseline_path), Some(dir)) = (args.get(2), args.get(3)) else {
+    let (Some(baseline_path), Some(dir), Some(load_before)) =
+        (args.get(2), args.get(3), args.get(4))
+    else {
         return Err(BenchError::Usage);
     };
     let dir = Path::new(dir);
-    let max_pct = match args.get(4) {
+    let max_pct = match args.get(5) {
         None => DEFAULT_MAX_REGRESS_PCT,
         Some(v) => v
             .parse::<f64>()
@@ -89,6 +91,8 @@ pub(crate) fn gate(args: &[String]) -> Result<(), BenchError> {
             this: this_host,
         });
     }
+    print_line(&format!("host: {this_host}"))?;
+    print_line(&format!("load before: {}", read_json(load_before)?))?;
     let mut failed = false;
     let benches = base["benches"]
         .as_object()
@@ -106,6 +110,7 @@ pub(crate) fn gate(args: &[String]) -> Result<(), BenchError> {
             if bad { "FAIL" } else { "ok  " }
         ))?;
     }
+    print_line(&format!("load after: {}", env::load_sample()?))?;
     if failed {
         return Err(BenchError::Regressed {
             max_pct,

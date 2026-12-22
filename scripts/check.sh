@@ -60,11 +60,12 @@ step unsafe
 # Unsafe code is allowed only where the repository standard names it: the
 # counting-allocator test target (a tests/ file, not scanned here) and, from the
 # bindings crates on, the single `unsafe impl ExtensionLibrary` line in the root
-# file of pow-godot and the code wasm-bindgen generates in pow-wasm.
+# file of pow-godot. Code that wasm-bindgen generates is macro output, so it
+# appears in no source file and needs no exemption here; the crate-root rule
+# below is where pow-wasm is excepted.
 unsafe_hits=$(grep -rnE '(^|[^[:alnum:]_"/])unsafe[[:space:]]*(fn|impl|trait|extern|\{)' crates fuzz/fuzz_targets --include='*.rs' |
     grep -vE '^crates/pow-core/tests/verify_alloc\.rs:' |
-    grep -vE '^crates/pow-godot/src/lib\.rs:[0-9]+:unsafe impl ExtensionLibrary for ' |
-    grep -vE '^crates/pow-wasm/' || true)
+    grep -vE '^crates/pow-godot/src/lib\.rs:[0-9]+:unsafe impl ExtensionLibrary for ' || true)
 [ -z "$unsafe_hits" ] || fail "unsafe code outside the documented exceptions:
 $unsafe_hits"
 # Only the counting-allocator test and the two binding crates may mention the

@@ -97,14 +97,14 @@ pub(crate) fn load_sample() -> Result<Value, BenchError> {
 
 /// Host evidence for a result file. `command` is what the reader can re-run; it
 /// never carries a local path.
-pub(crate) fn environment(command: &str) -> Value {
-    json!({
+pub(crate) fn environment(command: &str) -> Result<Value, BenchError> {
+    Ok(json!({
         "host_id": host_id(),
         "cpu": cpu_brand(),
-        "os": capture("uname", &["-sr"]),
+        "os": capture("uname", &["-sr"]).ok_or(BenchError::Setup("cannot read the OS (uname -sr)".to_string()))?,
         "arch": std::env::consts::ARCH,
-        "toolchain": capture("rustc", &["-V"]),
+        "toolchain": capture("rustc", &["-V"]).ok_or(BenchError::Setup("cannot read the toolchain (rustc -V)".to_string()))?,
         "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
         "command": command,
-    })
+    }))
 }

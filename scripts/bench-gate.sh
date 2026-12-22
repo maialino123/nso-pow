@@ -34,4 +34,4 @@ fi
     echo "bench-gate: no baseline for host '$host'; run: NSO_POW_HOST_ID=$host sh scripts/bench-gate.sh --update" >&2
     exit 2
 }
-cargo run -q --release -p pow-bench --locked -- gate "$baseline" "$target/criterion" 10
+cargo run -q --release -p pow-bench --locked -- gate "$baseline" "$target/criterion" "$load_before" 10

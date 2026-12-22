@@ -9,7 +9,7 @@ use thiserror::Error;
 pub(crate) enum BenchError {
     /// Wrong command line.
     #[error(
-        "usage: pow-bench run | load | host-id | baseline <criterion-dir> <load-before.json> | gate <baseline.json> <criterion-dir> [max-regress-pct]"
+        "usage: pow-bench run | load | host-id | baseline <criterion-dir> <load-before.json> | gate <baseline.json> <criterion-dir> <load-before.json> [max-regress-pct]"
     )]
     Usage,
     /// A file could not be read.

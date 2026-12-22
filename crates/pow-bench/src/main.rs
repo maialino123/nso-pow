@@ -10,8 +10,8 @@
 //! * `pow-bench host-id` prints the owner-neutral host label.
 //! * `pow-bench baseline <criterion-dir> <load-before.json>` prints the baseline
 //!   JSON built from criterion's `estimates.json` files and the load samples.
-//! * `pow-bench gate <baseline.json> <criterion-dir> [max-regress-pct]` exits
-//!   non-zero when a `verify/*` median regressed by `max-regress-pct` (default
+//! * `pow-bench gate <baseline.json> <criterion-dir> <load-before.json> [max-regress-pct]`
+//!   prints both load samples and exits non-zero when a `verify/*` median regressed by `max-regress-pct` (default
 //!   10) or more against the baseline of the same named host.
 
 #![forbid(unsafe_code)]

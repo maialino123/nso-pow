@@ -101,6 +101,7 @@ fn time_case(ring: &KeyRing, case: &Case) -> Value {
                 black_box(&case.bind),
                 black_box(case.now),
             ))
+            // The outcome is the measured work; black_box keeps it live.
             .ok();
         }
         let ns = start.elapsed().as_secs_f64() * 1e9 / BATCH_F64;
@@ -169,7 +170,7 @@ pub(crate) fn run() -> Result<(), BenchError> {
     }
     let rate = solve_rate(&ring)?;
     let doc = json!({
-        "environment": env::environment("pow-bench run"),
+        "environment": env::environment("pow-bench run")?,
         "method": {
             "verify": "batch-mean",
             "batch": BATCH, "batches": BATCHES, "warmup_batches": WARMUP_BATCHES,
