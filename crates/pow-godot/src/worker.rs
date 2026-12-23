@@ -335,17 +335,18 @@ mod tests {
     }
 
     #[test]
-    fn cancel_before_the_first_batch_ends_cancelled() {
-        let mut worker = Worker::spawn(Fake {
-            shared: Arc::new(Shared::new()),
+    fn a_cancel_requested_before_the_first_batch_runs_no_batch() {
+        let shared = Arc::new(Shared::new());
+        shared.request_cancel();
+        let mut fake = Fake {
+            shared: Arc::clone(&shared),
             calls: 0,
             cancel_during: usize::MAX,
-            end_after: usize::MAX,
-        })
-        .unwrap();
-        worker.cancel();
-        // The fake never ends by itself, so only the flag can stop it.
-        assert_eq!(wait_for_end(&mut worker), Poll::Cancelled);
+            end_after: 10_000,
+        };
+        drive(&mut fake, &shared);
+        assert_eq!(shared.state.load(Ordering::Acquire), CANCELLED);
+        assert_eq!(fake.calls, 0);
     }
 
     #[test]
