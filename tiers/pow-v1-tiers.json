@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "ladder_span": 10,
+  "origin": "derived from 12.0 M hashes/s per thread (pow-bench solve rate, 58-byte input, Apple M1 Max, loaded host), median solve <= 150 ms for tier-1 entry and <= 8 s for the cap; phone calibration pending",
+  "spec": "pow-v1",
+  "tier1_base_bits": 21,
+  "tier1_max_bits": 26,
+  "tier2_bits": 27
+}
