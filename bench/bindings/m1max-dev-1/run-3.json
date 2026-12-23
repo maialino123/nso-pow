@@ -1,5 +1,5 @@
 {
-  "commit": "72635cf0d0feb689741be7d1318191c534d348c9",
+  "commit": "b33cfabcdebc60c0a14340ae35843cb04b54c824",
   "commands": {
     "native": "pow-bench run (release)",
     "wasm": "bun crates/pow-wasm/tests/bench.ts (after scripts/build-wasm.sh)",
@@ -8,15 +8,15 @@
   "godot_version": "4.7.2.stable.official.ed1daf0bf",
   "host_load_before": {
     "cores": 10,
-    "cpu_busy_pct": 29.0,
-    "load_avg_1m": 14.84,
-    "memory_used_pct": 57.7
+    "cpu_busy_pct": 50.0,
+    "load_avg_1m": 23.12,
+    "memory_used_pct": 58.1
   },
   "host_load_after": {
     "cores": 10,
-    "cpu_busy_pct": 54.0,
-    "load_avg_1m": 12.56,
-    "memory_used_pct": 57.4
+    "cpu_busy_pct": 44.0,
+    "load_avg_1m": 21.14,
+    "memory_used_pct": 58.5
   },
   "native": {
     "environment": {
@@ -30,15 +30,15 @@
     },
     "load_after": {
       "cores": 10,
-      "cpu_busy_pct": 32.0,
-      "load_avg_1m": 12.52,
-      "memory_used_pct": 57.5
+      "cpu_busy_pct": 49.0,
+      "load_avg_1m": 21.21,
+      "memory_used_pct": 58.1
     },
     "load_before": {
       "cores": 10,
-      "cpu_busy_pct": 29.0,
-      "load_avg_1m": 13.89,
-      "memory_used_pct": 57.3
+      "cpu_busy_pct": 47.0,
+      "load_avg_1m": 21.75,
+      "memory_used_pct": 58.0
     },
     "method": {
       "batch": 1000,
@@ -48,60 +48,60 @@
       "warmup_batches": 100
     },
     "solve_rate": {
-      "max": 12.543019716003492,
-      "median": 12.346288425197562,
-      "min": 11.759081069468941,
+      "max": 12.429272206383233,
+      "median": 12.243788880015185,
+      "min": 11.49748870448127,
       "repetitions": 5,
       "unit": "million hashes per second, one thread, 58-byte input"
     },
     "verify": {
       "accept": {
-        "max_ns": 454.5,
-        "min_ns": 186.209,
-        "p50_ns": 187.25,
-        "p99_ns": 238.708
+        "max_ns": 399.458,
+        "min_ns": 186.375,
+        "p50_ns": 188.791,
+        "p99_ns": 249.66700000000003
       },
       "bad_mac": {
-        "max_ns": 299.708,
-        "min_ns": 95.625,
-        "p50_ns": 96.25,
-        "p99_ns": 136.417
+        "max_ns": 184.375,
+        "min_ns": 95.833,
+        "p50_ns": 97.25,
+        "p99_ns": 126.708
       },
       "below_target": {
-        "max_ns": 370.5,
-        "min_ns": 185.708,
-        "p50_ns": 186.916,
-        "p99_ns": 255.333
+        "max_ns": 406.75,
+        "min_ns": 185.625,
+        "p50_ns": 188.625,
+        "p99_ns": 251.125
       },
       "bind_mismatch": {
-        "max_ns": 615.875,
-        "min_ns": 106.292,
-        "p50_ns": 107.417,
-        "p99_ns": 152.916
+        "max_ns": 226.584,
+        "min_ns": 106.584,
+        "p50_ns": 109.083,
+        "p99_ns": 152.25
       },
       "expired": {
-        "max_ns": 278.459,
-        "min_ns": 95.542,
-        "p50_ns": 96.375,
-        "p99_ns": 141.792
+        "max_ns": 176.542,
+        "min_ns": 95.5,
+        "p50_ns": 97.208,
+        "p99_ns": 131.666
       },
       "malformed": {
-        "max_ns": 2.125,
-        "min_ns": 1.666,
-        "p50_ns": 1.792,
-        "p99_ns": 1.9580000000000002
+        "max_ns": 18.667,
+        "min_ns": 1.708,
+        "p50_ns": 1.833,
+        "p99_ns": 2.375
       },
       "unknown_key": {
-        "max_ns": 25.583,
+        "max_ns": 5.75,
         "min_ns": 5.0,
-        "p50_ns": 5.125,
-        "p99_ns": 5.666
+        "p50_ns": 5.084,
+        "p99_ns": 5.541
       },
       "unsupported_version": {
-        "max_ns": 3.8330000000000006,
-        "min_ns": 1.708,
-        "p50_ns": 1.792,
-        "p99_ns": 2.0
+        "max_ns": 13.375,
+        "min_ns": 1.791,
+        "p50_ns": 1.917,
+        "p99_ns": 7.666000000000001
       }
     }
   },
@@ -114,75 +114,75 @@
     "verify": {
       "ok": {
         "inputs": 10,
-        "p50_us": 0.654625,
-        "p99_us": 2.163708,
-        "max_us": 3.325125
+        "p50_us": 0.7237089999999999,
+        "p99_us": 1.0797919999999999,
+        "max_us": 2.552625
       },
       "malformed": {
         "inputs": 8,
-        "p50_us": 0.327167,
-        "p99_us": 1.755208,
-        "max_us": 5.689792000000001
+        "p50_us": 0.398208,
+        "p99_us": 0.717375,
+        "max_us": 1.7109159999999999
       },
       "unsupported_version": {
         "inputs": 11,
-        "p50_us": 0.318416,
-        "p99_us": 0.435166,
-        "max_us": 1.783375
+        "p50_us": 0.39733300000000005,
+        "p99_us": 0.816917,
+        "max_us": 1.697583
       },
       "unknown_key": {
         "inputs": 3,
-        "p50_us": 0.31675,
-        "p99_us": 0.570917,
-        "max_us": 1.487
+        "p50_us": 0.402292,
+        "p99_us": 1.534083,
+        "max_us": 1.6500830000000002
       },
       "bad_mac": {
         "inputs": 4,
-        "p50_us": 0.45395800000000003,
-        "p99_us": 0.6719579999999999,
-        "max_us": 1.737208
+        "p50_us": 0.550625,
+        "p99_us": 0.934667,
+        "max_us": 1.879792
       },
       "expired": {
         "inputs": 5,
-        "p50_us": 0.455959,
-        "p99_us": 0.6815,
-        "max_us": 1.6828340000000002
+        "p50_us": 0.5536660000000001,
+        "p99_us": 1.0495830000000002,
+        "max_us": 2.101708
       },
       "bind_mismatch": {
         "inputs": 2,
-        "p50_us": 0.468291,
-        "p99_us": 0.688917,
-        "max_us": 1.739209
+        "p50_us": 0.5584589999999999,
+        "p99_us": 2.038875,
+        "max_us": 14.317915999999999
       },
       "below_target": {
         "inputs": 3,
-        "p50_us": 0.599375,
-        "p99_us": 0.951584,
-        "max_us": 1.86275
+        "p50_us": 0.683708,
+        "p99_us": 1.1895,
+        "max_us": 1.940292
       }
     },
     "solve_rate": {
       "unit": "million hashes per second, one thread, 58-byte input, step(2^16) batches",
       "repetitions": 5,
-      "min": 7.254756906686134,
-      "median": 7.472376628986861,
-      "max": 7.56512094421883
+      "min": 7.041507229701542,
+      "median": 7.262073414950709,
+      "max": 7.5089240939148265
     },
     "sink": 9800000
   },
   "godot": {
     "free_wait_us": {
-      "max": 726,
-      "p50": 405,
-      "p99": 726,
+      "max": 793,
+      "p50": 382,
+      "p99": 793,
       "samples": 40,
       "unit": "microseconds to free a node whose worker is mid-solve (join on drop)"
     },
     "runtime": "4.7.2-stable (official)",
     "solve_rate": {
-      "million_hashes_per_second": 10.9502705900955,
+      "million_hashes_per_second": 10.6872499726202,
       "nonces_tried": 21468334,
-      "seconds": 1.96053,
+      "seconds": 2.00878,
       "solves": 24,
       "unit": "million hashes per second, nonces tried over wall time of 20-bit solves, includes main-loop polling"
     }
