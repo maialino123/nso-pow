@@ -1,0 +1,21 @@
+[package]
+name = "pow-wasm"
+description = "WebAssembly binding of nso-pow: one artifact that exports verify, issue, the binding constructors and a bounded-batch BLAKE3 solver. Glue only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# One artifact exports both roles (pow-v1 section 9): the verifier feature is on.
+pow-core = { workspace = true, features = ["verifier"] }
+pow-solver.workspace = true
+wasm-bindgen.workspace = true
+
+[lints]
+workspace = true

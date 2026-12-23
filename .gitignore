@@ -1,3 +1,8 @@
 target/
 /fuzz/target/
 /fuzz/artifacts/
+dist/
+/crates/pow-godot/godot-test/.godot/
+/crates/pow-godot/godot-test/bin/
+/crates/pow-godot/godot-test/pow_godot.gdextension
+*.uid

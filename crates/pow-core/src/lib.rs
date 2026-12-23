@@ -21,6 +21,7 @@ mod challenge;
 mod puzzle;
 mod reject;
 mod solution;
+mod tiers;
 mod types;
 
 #[cfg(feature = "verifier")]
@@ -41,6 +42,7 @@ pub use challenge::{
 pub use puzzle::{PUZZLE_INPUT_LEN, digest, hash_input, meets_target};
 pub use reject::{Door, Reject};
 pub use solution::{SOLUTION_LEN, Solution};
+pub use tiers::{TIER_TABLE, TierTable};
 pub use types::{Bind, Difficulty, KeyId, Nonce, Salt, TtlSecs, UnixSecs};
 
 #[cfg(feature = "verifier")]

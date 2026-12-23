@@ -1,0 +1,259 @@
+# Builds the release artifacts and runs the vector tests on them.
+#
+# * On a tag push (`v*`): builds, attests (build provenance) and publishes the
+#   WASM artifact and the Godot extension libraries with SHA256SUMS. Nothing is
+#   ever released from a developer machine.
+# * On a pull request that changes code the artifacts are built from: the same
+#   build and test jobs, without attesting or publishing.
+#
+# Consumers verify an asset with
+#   gh attestation verify <asset> -R maialino123/nso-pow \
+#     --signer-workflow maialino123/nso-pow/.github/workflows/release.yml \
+#     --source-ref refs/tags/<tag>
+# and then `sha256sum -c SHA256SUMS`.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "crates/**"
+      - "vectors/**"
+      - "tiers/**"
+      - "wasm/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "deny.toml"
+      - ".github/workflows/release.yml"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  WASM_BINDGEN_CLI_VERSION: "0.2.130"
+  BUN_VERSION: "1.3.12"
+  GODOT_RELEASE_URL: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+  NDK_VERSION: "27.0.12077973"
+
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$channel"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # The cache is used on pull requests only; a tag builds the CLI from source.
+      - name: Cache wasm-bindgen-cli
+        id: cli-cache
+        if: github.event_name == 'pull_request'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-cli-${{ env.WASM_BINDGEN_CLI_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Install wasm-bindgen-cli
+        if: steps.cli-cache.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_CLI_VERSION" --locked
+      - name: Build the artifact
+        run: sh scripts/build-wasm.sh
+      - name: Vectors through the artifact
+        run: bun test crates/pow-wasm/tests/vectors.test.ts
+      - name: Embedded in a compiled binary (a skipped run fails)
+        run: REQUIRE_EMBED_RUN=1 sh scripts/check-wasm-embed.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset-wasm
+          path: |
+            dist/pow-wasm/pow_wasm_bg.wasm
+            dist/pow-wasm/pow_wasm.js
+            dist/pow-wasm/pow_wasm.d.ts
+            dist/pow-wasm/pow_wasm_bg.wasm.d.ts
+          if-no-files-found: error
+
+  godot-linux:
+    # Built on ubuntu-22.04 on purpose: the library requires glibc 2.35 or newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal
+          rustup default "$channel"
+      - name: Godot 4.7.2 (pinned by SHA-512)
+        run: |
+          curl --fail --silent --show-error --location -o godot.zip "$GODOT_RELEASE_URL/Godot_v4.7.2-stable_linux.x86_64.zip"
+          echo "9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  godot.zip" | sha512sum -c -
+          unzip -q godot.zip
+          echo "GODOT_BIN=$PWD/Godot_v4.7.2-stable_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Unit tests and the headless Godot test
+        run: |
+          cargo test -p pow-godot --locked
+          sh scripts/run-godot-test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset-godot-linux
+          path: crates/pow-godot/godot-test/bin/libpow_godot.linux.x86_64.so
+          if-no-files-found: error
+
+  godot-macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
+          rustup default "$channel"
+      - name: Godot 4.7.2 (pinned by SHA-512)
+        run: |
+          curl --fail --silent --show-error --location -o godot.zip "$GODOT_RELEASE_URL/Godot_v4.7.2-stable_macos.universal.zip"
+          echo "38aa16e5bba2083941fc5b3e54be0089bd4cc35e32415f5b9fd9a8a6a7b9818255d44532ea8ef94b5aef56c4b407c2d634fa4f657e4ebe681ebbf59b7bac69ca  godot.zip" | shasum -a 512 -c -
+          unzip -q godot.zip
+          echo "GODOT_BIN=$PWD/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+      - name: Build both architectures and join them into one universal library
+        run: |
+          sh scripts/build-godot-ext.sh aarch64-apple-darwin out/arm64
+          sh scripts/build-godot-ext.sh x86_64-apple-darwin out/x86_64
+          mkdir -p crates/pow-godot/godot-test/bin
+          lipo -create out/arm64/bin/libpow_godot.macos.dylib out/x86_64/bin/libpow_godot.macos.dylib \
+            -output crates/pow-godot/godot-test/bin/libpow_godot.macos.dylib
+          cp crates/pow-godot/pow_godot.gdextension crates/pow-godot/godot-test/pow_godot.gdextension
+          lipo -info crates/pow-godot/godot-test/bin/libpow_godot.macos.dylib
+      - name: The headless Godot test on the universal library
+        run: SKIP_BUILD=1 sh scripts/run-godot-test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset-godot-macos
+          path: crates/pow-godot/godot-test/bin/libpow_godot.macos.dylib
+          if-no-files-found: error
+
+  godot-windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --target x86_64-pc-windows-msvc
+          rustup default "$channel"
+      # Build-verified only: no Godot binary runs this library in CI.
+      - name: Build
+        run: sh scripts/build-godot-ext.sh x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset-godot-windows
+          path: crates/pow-godot/godot-test/bin/pow_godot.windows.x86_64.dll
+          if-no-files-found: error
+
+  godot-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --target aarch64-linux-android --target x86_64-linux-android
+          rustup default "$channel"
+      - name: Install the pinned NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          test -d "$ANDROID_HOME/ndk/$NDK_VERSION"
+      # Build-verified only: no Android device or emulator runs these libraries in CI.
+      # 32-bit ARM is not built: godot 0.5.6 fails a size/alignment assertion there.
+      - name: Build both ABIs
+        run: |
+          . scripts/android-env.sh "$ANDROID_HOME/ndk/$NDK_VERSION"
+          sh scripts/build-godot-ext.sh aarch64-linux-android out/android
+          sh scripts/build-godot-ext.sh x86_64-linux-android out/android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset-godot-android
+          path: out/android/bin/*.so
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [wasm, godot-linux, godot-macos, godot-windows, godot-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tagged commit must be on main
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: asset-*
+          merge-multiple: true
+          path: dist
+      - name: Collect the assets and write SHA256SUMS
+        run: |
+          cp vectors/pow-v1-vectors.json vectors/pow-v1-vectors.json.sha256 tiers/pow-v1-tiers.json \
+            crates/pow-godot/pow_godot.gdextension dist/
+          test "$(sha256sum dist/pow_wasm.js | cut -d' ' -f1)" = "$(cat wasm/pow_wasm.js.sha256)"
+          (cd dist && LC_ALL=C sha256sum $(ls | LC_ALL=C sort) > SHA256SUMS)
+          cat dist/SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          {
+            echo "Built by GitHub Actions from \`$GITHUB_REF_NAME\` (\`$GITHUB_SHA\`) with Rust $channel; build provenance is attested."
+            echo
+            echo "Verify: \`gh attestation verify <asset> -R maialino123/nso-pow --signer-workflow maialino123/nso-pow/.github/workflows/release.yml --source-ref refs/tags/$GITHUB_REF_NAME\`, then \`sha256sum -c SHA256SUMS\`."
+            echo
+            echo "- Reviewed WASM glue (\`pow_wasm.js\`) sha256: \`$(cat wasm/pow_wasm.js.sha256)\` (also committed in \`wasm/pow_wasm.js.sha256\`)."
+            echo "- Vectors pin: \`$(cut -c1-64 vectors/pow-v1-vectors.json.sha256)\`."
+            echo "- MSRV: Rust $channel."
+            echo "- Linux library: glibc 2.35 or newer (built on ubuntu-22.04). Windows and Android libraries are build-verified only; 32-bit ARM Android is not built."
+            echo
+            echo '```text'
+            cat dist/SHA256SUMS
+            echo '```'
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md dist/*
