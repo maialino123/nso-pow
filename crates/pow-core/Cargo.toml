@@ -1,0 +1,38 @@
+[package]
+name = "pow-core"
+description = "Challenge codec, keyed-BLAKE3 MAC, issue and verify for the NSO Classic proof-of-work puzzle (pow-v1). Pure: no clock, no RNG, no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+name = "nso_pow"
+
+[features]
+default = []
+# Key ring, MAC, `issue`, `verify` and the binding constructors. Without it the
+# crate is the codec and the puzzle check only, which is all a solver needs.
+verifier = ["dep:subtle"]
+
+[dependencies]
+blake3.workspace = true
+subtle = { workspace = true, optional = true }
+thiserror.workspace = true
+
+[dev-dependencies]
+# Tests, benches and examples always exercise the verifier.
+pow-core = { path = ".", features = ["verifier"] }
+criterion.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[[bench]]
+name = "verify"
+harness = false
+
+[lints]
+workspace = true

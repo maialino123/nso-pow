@@ -1,0 +1,39 @@
+[package]
+name = "pow-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+rust-version = "1.100.1"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+blake3 = "1.8.9"
+pow-core = { path = "../crates/pow-core", features = ["verifier"] }
+
+# Own workspace: the fuzz crate is built with nightly and is not part of the
+# main workspace (its Cargo.lock is committed).
+[workspace]
+
+[[bin]]
+name = "decode_challenge"
+path = "fuzz_targets/decode_challenge.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_solution"
+path = "fuzz_targets/decode_solution.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verify_any"
+path = "fuzz_targets/verify_any.rs"
+test = false
+doc = false
+bench = false

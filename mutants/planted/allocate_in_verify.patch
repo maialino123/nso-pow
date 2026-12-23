@@ -1,0 +1,11 @@
+--- a/crates/pow-core/src/verify.rs
++++ b/crates/pow-core/src/verify.rs
+@@ -39,6 +39,8 @@
+     bind: &Bind,
+     now: UnixSecs,
+ ) -> Result<Verified, Reject> {
++    let scratch: Vec<u8> = std::hint::black_box(Vec::with_capacity(32));
++    drop(scratch);
+     let ch = Challenge::decode(challenge)?;
+     let sol = Solution::decode(solution)?;
+     let key = keys.get(ch.key_id()).ok_or(Reject::UnknownKey)?;
