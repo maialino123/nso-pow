@@ -113,7 +113,9 @@ impl PowSolver {
     /// from a script.
     #[func]
     fn _release(&mut self) {
-        self.phase = Phase::Idle;
+        if matches!(self.phase, Phase::Delivering) {
+            self.phase = Phase::Idle;
+        }
     }
 
     /// The tier table: `tier1_base_bits`, `tier1_max_bits`, `tier2_bits`,
