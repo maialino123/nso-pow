@@ -279,6 +279,25 @@ func _lifecycle(doc: Variant) -> bool:
 	paused_node.queue_free()
 	checked += 1
 
+	# `_release` belongs to the node's own delivery queue: a script calling it
+	# mid-solve neither stops the solve nor produces a second result.
+	var release_events: Array = []
+	var release_node := _node(release_events)
+	await process_frame
+	release_node.solve(easy)
+	release_node._release()
+	if not release_node.is_solving():
+		_fail("_release() called mid-solve ended the solve")
+		return false
+	event = await _wait_event(release_events, 0)
+	for i in 5:
+		await process_frame
+	if release_events.size() != 1 or event[0] != "solved":
+		_fail("_release() mid-solve: %s" % [release_events.map(func(e): return e[0])])
+		return false
+	release_node.queue_free()
+	checked += 1
+
 	# Leaving the tree cancels the solve; re-entering delivers `cancelled`.
 	var exit_events: Array = []
 	var exit_node := _node(exit_events)
@@ -298,6 +317,9 @@ func _lifecycle(doc: Variant) -> bool:
 	# solving nodes without cancelling them first joins one after the other,
 	# each up to a batch long; cancel first when a scene holds many solvers.)
 	var threads_before := _thread_count()
+	if threads_before < 0 and OS.get_name() == "Linux":
+		_fail("the thread count is unreadable on Linux, so the leak check would pass without running")
+		return false
 	var victims: Array = []
 	for i in 30:
 		var victim: Node = ClassDB.instantiate("PowSolver")
@@ -326,9 +348,11 @@ func _lifecycle(doc: Variant) -> bool:
 
 # Threads of this process, or -1 where the platform gives no cheap way to count.
 func _thread_count() -> int:
-	var status := FileAccess.open("/proc/self/status", FileAccess.READ)  # Linux; file_exists() is false for /proc
+	# /proc files report length 0, so get_as_text() reads nothing: read line by line.
+	var status := FileAccess.open("/proc/self/status", FileAccess.READ)
 	if status != null:
-		for line in status.get_as_text().split("\n"):
+		while not status.eof_reached():
+			var line := status.get_line()
 			if line.begins_with("Threads:"):
 				return int(line.get_slice(":", 1).strip_edges())
 	elif OS.get_name() == "macOS":
