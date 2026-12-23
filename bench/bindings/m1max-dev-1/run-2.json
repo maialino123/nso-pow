@@ -1,0 +1,190 @@
+{
+  "commit": "72635cf0d0feb689741be7d1318191c534d348c9",
+  "commands": {
+    "native": "pow-bench run (release)",
+    "wasm": "bun crates/pow-wasm/tests/bench.ts (after scripts/build-wasm.sh)",
+    "godot": "godot --headless --path crates/pow-godot/godot-test --script res://bench_solve.gd (release extension)"
+  },
+  "godot_version": "4.7.2.stable.official.ed1daf0bf",
+  "host_load_before": {
+    "cores": 10,
+    "cpu_busy_pct": 53.0,
+    "load_avg_1m": 12.92,
+    "memory_used_pct": 58.9
+  },
+  "host_load_after": {
+    "cores": 10,
+    "cpu_busy_pct": 47.0,
+    "load_avg_1m": 14.84,
+    "memory_used_pct": 57.9
+  },
+  "native": {
+    "environment": {
+      "arch": "aarch64",
+      "command": "pow-bench run",
+      "cpu": "Apple M1 Max",
+      "host_id": "m1max-dev-1",
+      "os": "Darwin 25.3.0",
+      "profile": "release",
+      "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+    },
+    "load_after": {
+      "cores": 10,
+      "cpu_busy_pct": 55.0,
+      "load_avg_1m": 17.37,
+      "memory_used_pct": 58.6
+    },
+    "load_before": {
+      "cores": 10,
+      "cpu_busy_pct": 69.0,
+      "load_avg_1m": 17.57,
+      "memory_used_pct": 58.6
+    },
+    "method": {
+      "batch": 1000,
+      "batches": 1000,
+      "note": "p50/p99 are percentiles of per-batch mean ns per call (a timer tick is longer than one call); inputs and outputs pass through black_box",
+      "verify": "batch-mean",
+      "warmup_batches": 100
+    },
+    "solve_rate": {
+      "max": 12.191078544501186,
+      "median": 12.098580860865807,
+      "min": 11.725009887123399,
+      "repetitions": 5,
+      "unit": "million hashes per second, one thread, 58-byte input"
+    },
+    "verify": {
+      "accept": {
+        "max_ns": 407.333,
+        "min_ns": 186.458,
+        "p50_ns": 189.292,
+        "p99_ns": 235.0
+      },
+      "bad_mac": {
+        "max_ns": 167.458,
+        "min_ns": 95.792,
+        "p50_ns": 97.375,
+        "p99_ns": 132.625
+      },
+      "below_target": {
+        "max_ns": 1226.917,
+        "min_ns": 185.916,
+        "p50_ns": 194.292,
+        "p99_ns": 243.916
+      },
+      "bind_mismatch": {
+        "max_ns": 173.958,
+        "min_ns": 106.667,
+        "p50_ns": 108.458,
+        "p99_ns": 136.0
+      },
+      "expired": {
+        "max_ns": 199.042,
+        "min_ns": 95.958,
+        "p50_ns": 97.459,
+        "p99_ns": 126.417
+      },
+      "malformed": {
+        "max_ns": 15.5,
+        "min_ns": 1.666,
+        "p50_ns": 1.792,
+        "p99_ns": 2.083
+      },
+      "unknown_key": {
+        "max_ns": 26.791,
+        "min_ns": 5.0,
+        "p50_ns": 5.125,
+        "p99_ns": 10.208
+      },
+      "unsupported_version": {
+        "max_ns": 8.375,
+        "min_ns": 1.75,
+        "p50_ns": 1.833,
+        "p99_ns": 1.917
+      }
+    }
+  },
+  "wasm": {
+    "runtime": "bun 1.3.12 (JavaScriptCore)",
+    "method": "batch-mean",
+    "batch": 1000,
+    "batches": 300,
+    "warmup_batches": 50,
+    "verify": {
+      "ok": {
+        "inputs": 10,
+        "p50_us": 0.659875,
+        "p99_us": 0.9125420000000001,
+        "max_us": 2.297167
+      },
+      "malformed": {
+        "inputs": 8,
+        "p50_us": 0.32733300000000004,
+        "p99_us": 0.950666,
+        "max_us": 1.613541
+      },
+      "unsupported_version": {
+        "inputs": 11,
+        "p50_us": 0.331875,
+        "p99_us": 1.0121660000000001,
+        "max_us": 1.881958
+      },
+      "unknown_key": {
+        "inputs": 3,
+        "p50_us": 0.327209,
+        "p99_us": 0.926708,
+        "max_us": 1.7792080000000001
+      },
+      "bad_mac": {
+        "inputs": 4,
+        "p50_us": 0.473833,
+        "p99_us": 1.046041,
+        "max_us": 2.054208
+      },
+      "expired": {
+        "inputs": 5,
+        "p50_us": 0.474333,
+        "p99_us": 1.001292,
+        "max_us": 1.766792
+      },
+      "bind_mismatch": {
+        "inputs": 2,
+        "p50_us": 0.48916699999999996,
+        "p99_us": 1.7968330000000001,
+        "max_us": 3.8644160000000003
+      },
+      "below_target": {
+        "inputs": 3,
+        "p50_us": 0.624542,
+        "p99_us": 1.905417,
+        "max_us": 11.448042
+      }
+    },
+    "solve_rate": {
+      "unit": "million hashes per second, one thread, 58-byte input, step(2^16) batches",
+      "repetitions": 5,
+      "min": 6.24913548903217,
+      "median": 6.921383199101139,
+      "max": 7.0253090230425865
+    },
+    "sink": 9800000
+  },
+  "godot": {
+    "free_wait_us": {
+      "max": 742,
+      "p50": 403,
+      "p99": 742,
+      "samples": 40,
+      "unit": "microseconds to free a node whose worker is mid-solve (join on drop)"
+    },
+    "runtime": "4.7.2-stable (official)",
+    "solve_rate": {
+      "million_hashes_per_second": 10.720187875011,
+      "nonces_tried": 21468334,
+      "seconds": 2.002608,
+      "solves": 24,
+      "unit": "million hashes per second, nonces tried over wall time of 20-bit solves, includes main-loop polling"
+    }
+  }
+}
