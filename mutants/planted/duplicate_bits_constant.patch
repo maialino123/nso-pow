@@ -1,0 +1,13 @@
+diff --git a/crates/pow-core/src/tiers.rs b/crates/pow-core/src/tiers.rs
+index ad77666..35034bd 100644
+--- a/crates/pow-core/src/tiers.rs
++++ b/crates/pow-core/src/tiers.rs
+@@ -69,7 +69,7 @@ pub struct TierTable {
+ pub const TIER_TABLE: TierTable = TierTable {
+     tier1_base: Difficulty::new(TIER1_BASE_BITS),
+     tier1_max: Difficulty::new(TIER1_MAX_BITS),
+-    tier2: Difficulty::new(TIER2_BITS),
++    tier2: Difficulty::new(26),
+     ladder_span: LADDER_SPAN,
+     origin: "derived from 12.0 M hashes/s per thread (pow-bench solve rate, 58-byte input, Apple M1 Max, loaded host), median solve <= 150 ms for tier-1 entry and <= 8 s for the cap; phone calibration pending",
+ };

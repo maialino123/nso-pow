@@ -1,0 +1,12 @@
+diff --git a/crates/pow-godot/src/worker.rs b/crates/pow-godot/src/worker.rs
+index d9b3a75..fdfe84e 100644
+--- a/crates/pow-godot/src/worker.rs
++++ b/crates/pow-godot/src/worker.rs
+@@ -195,7 +195,6 @@ impl Worker {
+ impl Drop for Worker {
+     fn drop(&mut self) {
+         self.shared.request_cancel();
+-        self.join();
+     }
+ }
+ 

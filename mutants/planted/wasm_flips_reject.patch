@@ -1,0 +1,13 @@
+diff --git a/crates/pow-wasm/src/lib.rs b/crates/pow-wasm/src/lib.rs
+index 4da9935..b56f58e 100644
+--- a/crates/pow-wasm/src/lib.rs
++++ b/crates/pow-wasm/src/lib.rs
+@@ -85,7 +85,7 @@ impl Verifier {
+                     out.extend_from_slice(&verified.expires_at.get().to_be_bytes());
+                     out
+                 }
+-                Err(reject) => vec![reject.code()],
++                Err(reject) => vec![reject.code() % 7 + 1],
+             },
+         )
+     }

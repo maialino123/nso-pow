@@ -1,0 +1,15 @@
+diff --git a/crates/pow-godot/src/worker.rs b/crates/pow-godot/src/worker.rs
+index ba25198..5711048 100644
+--- a/crates/pow-godot/src/worker.rs
++++ b/crates/pow-godot/src/worker.rs
+@@ -77,10 +77,6 @@ impl Shared {
+ pub(crate) fn drive<S: Stepper>(stepper: &mut S, shared: &Shared) {
+     let mut budget = FIRST_BUDGET;
+     loop {
+-        if shared.cancel.load(Ordering::Acquire) {
+-            shared.state.store(CANCELLED, Ordering::Release);
+-            return;
+-        }
+         let started = Instant::now();
+         let step = stepper.step(budget);
+         budget = next_budget(budget, started.elapsed());
