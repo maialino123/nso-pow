@@ -31,8 +31,10 @@ cli_version=$(wasm-bindgen --version | cut -d' ' -f2)
 target_dir=${CARGO_TARGET_DIR:-target}
 cargo_home=${CARGO_HOME:-$HOME/.cargo}
 rustup_home=${RUSTUP_HOME:-$HOME/.rustup}
+# Encoded flags (separated by 0x1f), so a path with a space cannot split a flag.
+sep=$(printf '\037')
 CARGO_PROFILE_RELEASE_DEBUG=false \
-    RUSTFLAGS="--remap-path-prefix=$PWD=/src --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$rustup_home=/rustup" \
+    CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$PWD=/src${sep}--remap-path-prefix=$cargo_home=/cargo${sep}--remap-path-prefix=$rustup_home=/rustup" \
     cargo build -p pow-wasm --target wasm32-unknown-unknown --release --locked
 
 out=dist/pow-wasm

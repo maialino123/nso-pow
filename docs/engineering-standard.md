@@ -9,13 +9,13 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | Item | Decision |
 |---|---|
 | STD-1.1 | adopted: `verify` and `Solver::step` are the hot path; they allocate nothing. `verify_alloc` proves it for `verify`; `Solver::step` owns a fixed-size struct and contains no allocating call (by construction and review, not by a second counting-allocator target, so the unsafe allow-list stays at one file). |
-| STD-1.2 | adopted: everything is borrowed or `Copy`; no `Arc`/`Rc`. |
+| STD-1.2 | adopted: everything is borrowed or `Copy`; no `Arc`/`Rc` in `pow-core`, `pow-solver` or `pow-wasm`. The one `Arc<Shared>` is `pow-godot`'s handle shared with its worker thread. |
 | STD-1.3 | n/a: no futures. |
 | STD-1.4 | n/a: no timers. |
 | STD-1.5 | adopted: `now` is a parameter; no clock read anywhere in `pow-core` or `pow-solver`. |
 | STD-1.6 | n/a: no gauges or metrics in the library (the `Reject` label is exposed for callers). |
 | STD-1.7 | n/a: no queued frames. |
-| STD-2.1 | n/a: no runtime; the library spawns nothing. |
+| STD-2.1 | n/a: no runtime; `pow-core`, `pow-solver` and `pow-wasm` spawn nothing (`pow-godot`'s one worker thread: STD-4.3). |
 | STD-2.2 | n/a: no shared per-connection state. |
 | STD-2.3 | adopted: no atomics, no locks, no threads in `pow-core`, `pow-solver` and `pow-wasm` (the only `thread_local!` is in the counting-allocator test). `pow-godot` is the one exception: its worker (`worker.rs`) uses atomics only, no lock (`check.sh` greps the other crates). |
 | STD-2.4 | n/a: no channels. |
@@ -28,14 +28,14 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-4.2 | adopted: no `Drop` impls, except `Worker` in `pow-godot`, whose `Drop` cancels and joins its thread (unit-tested). |
 | STD-4.3 | adopted for the one thread: `pow-godot`'s worker is owned by the node, joined on terminal state and on `Drop`, at most one per node. The other crates spawn nothing (`Solver::split` returns solvers; the caller owns threads). |
 | STD-4.4 | n/a: no locks; the library does not choose `panic`. |
-| STD-5.1 | adopted: `thiserror` enums (`Reject`, `IssueError`, `KeyRingError`, `SolverError`, and `BenchError` in `pow-bench`); no `String` errors, no `anyhow`. |
+| STD-5.1 | adopted: `thiserror` enums (`Reject`, `IssueError`, `KeyRingError`, `SolverError`, `StartError` in `pow-godot`, and `BenchError` in `pow-bench`); no `String` errors, no `anyhow`. |
 | STD-5.2 | n/a: no connections. `Reject` maps to exactly one metric label (`Reject::label`). |
 | STD-5.3 | adopted: no `let _ =` on a `Result`; `#[must_use]` on decisions. |
 | STD-6.1 | adopted: newtypes `Difficulty`, `Nonce`, `KeyId`, `UnixSecs`, `TtlSecs`, `Salt`, `Bind`, `MemLimit`; a point in time is `UnixSecs`, never a bare integer in an API; `#[repr(u8)] enum Reject`. |
 | STD-6.2 | adopted: `Step`, `Reject`, `Puzzle`, `Door` are closed enums. |
 | STD-6.3 | adopted: `issue` takes an `IssueRequest` context struct (the spec's six positional arguments exceed 5). |
 | STD-6.4 | n/a: no linear handoff. |
-| STD-7.1 | adapted: the crate roles are `pow-core` (pure codec / MAC / verify, no I/O), `pow-solver`, `pow-bench` (never a library dependency). |
+| STD-7.1 | adapted: the crate roles are `pow-core` (pure codec / MAC / verify, no I/O), `pow-solver`, `pow-wasm` (WebAssembly glue, both roles by contract), `pow-godot` (Godot extension: glue plus one worker module, solver only), `pow-bench` (never a library dependency). |
 | STD-7.2 | adopted: `pub(crate)` by default; `unreachable_pub` on. |
 | STD-7.3 | adopted: test hooks only under `#[cfg(test)]` or `tests/`. |
 | STD-7.4 | adopted: `scripts/loc-cap.sh`, 400 production lines per file, from the first commit. |
@@ -46,7 +46,7 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-9.2 | adopted with one waived part (approved by the post-PR kongming review): fuzz targets `decode_challenge`, `decode_solution`, `verify_any`, committed corpora; `check.sh` compiles the fuzz crate (`cargo check --manifest-path fuzz/Cargo.toml`) so it cannot rot, and `scripts/fuzz.sh` runs them by hand. No scheduled run: the repository has no always-on runner and hosted minutes follow the cost hygiene of ADR 0011 (an owner call; a scheduled workflow is a one-file addition). Conditions: (1) `sh scripts/fuzz.sh` (60 s per target) with its `fuzz: OK` output in the PR body is required for any PR that touches `challenge.rs`, solution decoding, `verify.rs`, `mac.rs` or `bind.rs`, and before every release tag; (2) the waiver covers `pow-core` and `pow-solver` only, and a decoder of untrusted bytes added at a binding boundary gets its own fuzz target under the same rule; (3) it is revisited, and a scheduled run added, the first time an always-on runner exists or if fuzzing ever finds a bug by hand. |
 | STD-9.3 | n/a: new code, nothing moved. |
 | STD-9.4 | adopted: `tests/verify_alloc.rs`. |
-| STD-9.5 | adopted: `now` injected, no sleeps; the proptest is bounded by case count. |
+| STD-9.5 | adopted: `now` injected, no sleeps; the proptest is bounded by case count. The one exception is `pow-godot`'s drop test, whose fake batch sleeps 200 ms so that a `Drop` that does not join is caught (the margin is stated in the test). |
 | STD-10.1 | adapted: edge-VPS numbers are the edge's to take (open item in `pow-v1`); here the evidence rule POW-5 applies and every number names the Mac it was measured on. |
 | STD-10.2 | n/a: no perf change with an A/B knob exists yet; the bench gate (10 %) is the standing guard. |
 | STD-10.3 | n/a: no frame pipeline. |
@@ -54,7 +54,7 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-11.2 | n/a: no writes. |
 | STD-11.3 | adopted: no `Arc<Mutex<_>>`. |
 | STD-11.4 | n/a: no async. |
-| STD-11.5 | adopted: no channels at all. |
+| STD-11.5 | adopted: no channels in production code (the drop test uses an `mpsc` channel as a start barrier). |
 | STD-11.6 | adopted: no `Result<(), ()>`. |
 | STD-11.7 | adopted: no `#[allow(clippy::too_many_arguments)]`. |
 | STD-11.8 | n/a: no poisoned-lock branches (no locks). |

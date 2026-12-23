@@ -78,7 +78,7 @@ describe("issue", () => {
   test("every issue vector", () => {
     for (const c of cases("issue")) {
       const v = new wasm.Verifier(ring(c.keys));
-      const got = v.issue(c.key_id, c.bits, c.ttl_s, unhex(c.bind), unhex(c.salt), BigInt(c.now));
+      const got = v.issue(c.key_id, c.bits, c.ttl_s, unhex(c.bind), unhex(c.salt), c.now);
       expect(hex(got), c.id).toBe(c.expect.issued);
       v.free();
     }
@@ -87,12 +87,12 @@ describe("issue", () => {
     const v = new wasm.Verifier(ring(cases("issue")[0].keys));
     const bind = new Uint8Array(16);
     const salt = new Uint8Array(8);
-    expect(() => v.issue(99, 0, 60, bind, salt, 1_700_000_000n)).toThrow(); // unknown key
-    expect(() => v.issue(1, 256, 60, bind, salt, 1_700_000_000n)).toThrow();
-    expect(() => v.issue(1, 0, 60.5, bind, salt, 1_700_000_000n)).toThrow();
-    expect(() => v.issue(1, 0, 60, new Uint8Array(15), salt, 1_700_000_000n)).toThrow();
-    expect(() => v.issue(1, 0, 60, bind, new Uint8Array(9), 1_700_000_000n)).toThrow();
-    expect(() => v.issue(1, 0, 60, bind, salt, 2n ** 33n)).toThrow(); // beyond 32-bit issued_at
+    expect(() => v.issue(99, 0, 60, bind, salt, 1_700_000_000)).toThrow(); // unknown key
+    expect(() => v.issue(1, 256, 60, bind, salt, 1_700_000_000)).toThrow();
+    expect(() => v.issue(1, 0, 60.5, bind, salt, 1_700_000_000)).toThrow();
+    expect(() => v.issue(1, 0, 60, new Uint8Array(15), salt, 1_700_000_000)).toThrow();
+    expect(() => v.issue(1, 0, 60, bind, new Uint8Array(9), 1_700_000_000)).toThrow();
+    expect(() => v.issue(1, 0, 60, bind, salt, 2 ** 33)).toThrow(); // beyond 32-bit issued_at
     v.free();
   });
 });
@@ -101,7 +101,7 @@ describe("verify", () => {
   test("every verify vector, with the exact reject code byte", () => {
     for (const c of cases("verify")) {
       const v = new wasm.Verifier(ring(c.keys));
-      const out = v.verify(unhex(c.challenge), unhex(c.solution), unhex(c.bind), BigInt(c.now));
+      const out = v.verify(unhex(c.challenge), unhex(c.solution), unhex(c.bind), c.now);
       if (c.expect.ok) {
         expect(out.length, c.id).toBe(25);
         expect(out[0], c.id).toBe(0);
@@ -122,12 +122,32 @@ describe("verify", () => {
   test("a bind that is not 16 bytes throws; a bad ring throws", () => {
     const keys = cases("verify")[0].keys;
     const v = new wasm.Verifier(ring(keys));
-    expect(() => v.verify(new Uint8Array(50), new Uint8Array(8), new Uint8Array(15), 0n)).toThrow();
+    expect(() => v.verify(new Uint8Array(50), new Uint8Array(8), new Uint8Array(15), 0)).toThrow();
     v.free();
     expect(() => new wasm.Verifier(new Uint8Array(0))).toThrow();
     expect(() => new wasm.Verifier(new Uint8Array(34))).toThrow();
     const dup = ring([keys[0], keys[0]]);
     expect(() => new wasm.Verifier(dup)).toThrow();
+    const nine = new Uint8Array(9 * 33);
+    for (let i = 0; i < 9; i++) nine[i * 33] = i + 1;
+    expect(() => new wasm.Verifier(nine)).toThrow(); // more than 8 keys
+  });
+  test("numeric arguments are checked exactly, never wrapped", () => {
+    const c = cases("verify")[0];
+    const v = new wasm.Verifier(ring(c.keys));
+    const [ch, sol, bind] = [unhex(c.challenge), unhex(c.solution), unhex(c.bind)];
+    const bad = [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5, 1e-17, 0.9999999999999999, 2 ** 53, 2 ** 64 + c.now, -(2 ** 32) + c.now];
+    for (const now of bad) expect(() => v.verify(ch, sol, bind, now), String(now)).toThrow();
+    expect(v.verify(ch, sol, bind, c.now)[0]).toBe(0);
+    expect(v.verify(ch, sol, bind, 2 ** 53 - 1)[0]).toBe(5); // far in the future: Expired, not a throw
+    const s = new wasm.Solver(ch);
+    for (const budget of [Number.NaN, -1, 1.5, 2 ** 32, 2 ** 32 + 3, Number.POSITIVE_INFINITY]) {
+      expect(() => s.step(budget), String(budget)).toThrow();
+    }
+    expect(s.step(0)[0]).toBe(0);
+    expect(s.step(1)[0]).toBeLessThan(3);
+    s.free();
+    v.free();
   });
 });
 
@@ -170,7 +190,7 @@ describe("solver", () => {
         if (!c.id.includes("exactly")) expect(hex(solution), c.id).toBe(c.solution);
       }
       const v = new wasm.Verifier(ring(c.keys));
-      const out = v.verify(challenge, solution, unhex(c.bind), BigInt(c.now));
+      const out = v.verify(challenge, solution, unhex(c.bind), c.now);
       expect(out[0], c.id).toBe(0);
       v.free();
       s.free();

@@ -21,11 +21,17 @@ load_before=$("$bench" load)
 native=$("$bench" run)
 wasm=$(bun crates/pow-wasm/tests/bench.ts)
 
+# Seeded extension list: the first `--import` of a cold project exits 134 when an
+# extension registers a class (godotengine/godot#111048); see run-godot-test.sh.
 rm -rf "$project/.godot"
 mkdir -p "$project/.godot"
 printf 'res://pow_godot.gdextension\n' >"$project/.godot/extension_list.cfg"
 "$godot" --headless --path "$project" --import >/dev/null 2>&1
-godot_out=$("$godot" --headless --path "$project" --script res://bench_solve.gd | sed -n 's/^POW_GODOT_BENCH //p')
+godot_log=$(mktemp)
+trap 'rm -f "$godot_log"' EXIT INT TERM
+"$godot" --headless --path "$project" --script res://bench_solve.gd >"$godot_log" 2>&1
+godot_out=$(sed -n 's/^POW_GODOT_BENCH //p' "$godot_log")
+[ -n "$godot_out" ] || { cat "$godot_log" >&2; echo "bench-bindings: no Godot bench output" >&2; exit 1; }
 load_after=$("$bench" load)
 
 commit=$(git rev-parse HEAD)

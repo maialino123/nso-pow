@@ -40,5 +40,12 @@ grep -q 'Initialize godot-rust' "$log" || {
     exit 1
 }
 
-"$godot" --headless --path "$project" --script res://run_vectors.gd | tee "$log"
-tail -n 1 "$log" | grep -q '^POW_GODOT: PASS' || exit 1
+status=0
+"$godot" --headless --path "$project" --script res://run_vectors.gd >"$log" 2>&1 || status=$?
+cat "$log"
+[ "$status" = 0 ] || { echo "POW_GODOT: FAIL godot exited with status $status" >&2; exit 1; }
+tail -n 1 "$log" | grep -q '^POW_GODOT: PASS' || { echo "POW_GODOT: FAIL no PASS line" >&2; exit 1; }
+! grep -Eq '^(ERROR|SCRIPT ERROR|USER ERROR)|POW_GODOT: FAIL|handle_crash' "$log" || {
+    echo "POW_GODOT: FAIL the log holds an engine error" >&2
+    exit 1
+}

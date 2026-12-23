@@ -21,11 +21,30 @@ use wasm_bindgen::prelude::*;
 /// Bytes of one key-ring entry: the key id, then the 32-byte key.
 const RING_ENTRY_LEN: usize = 33;
 
-/// A JS number that must be an integer in `0..=255`, converted exactly.
+/// The largest integer a JS number holds exactly (2^53 - 1).
+const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+/// A JS number that must be an integer in `0..=max`, converted exactly: it goes
+/// through its shortest decimal form, so NaN, infinities, fractions, negatives
+/// and anything above `max` are refused and nothing wraps.
+fn int_arg(name: &str, value: f64, max: u64) -> Result<u64, JsError> {
+    value
+        .to_string()
+        .parse::<u64>()
+        .ok()
+        .filter(|number| *number <= max)
+        .ok_or_else(|| JsError::new(&format!("{name} must be an integer from 0 to {max}")))
+}
+
+/// A JS number that must be an integer in `0..=255`.
 fn byte_arg(name: &str, value: f64) -> Result<u8, JsError> {
-    (0..=u8::MAX)
-        .find(|candidate| (f64::from(*candidate) - value).abs() < f64::EPSILON)
-        .ok_or_else(|| JsError::new(&format!("{name} must be an integer from 0 to 255")))
+    u8::try_from(int_arg(name, value, u64::from(u8::MAX))?)
+        .map_err(|_| JsError::new(&format!("{name} must be an integer from 0 to 255")))
+}
+
+/// Unix seconds: an integer in `0..=2^53 - 1`.
+fn now_arg(value: f64) -> Result<UnixSecs, JsError> {
+    int_arg("now", value, MAX_SAFE_INTEGER).map(UnixSecs::new)
 }
 
 /// A byte slice that must have exactly `N` bytes.
@@ -74,11 +93,11 @@ impl Verifier {
         challenge: &[u8],
         solution: &[u8],
         bind: &[u8],
-        now: u64,
+        now: f64,
     ) -> Result<Vec<u8>, JsError> {
         let bind = Bind::new(array_arg("bind", bind)?);
         Ok(
-            match verify(&self.ring, challenge, solution, &bind, UnixSecs::new(now)) {
+            match verify(&self.ring, challenge, solution, &bind, now_arg(now)?) {
                 Ok(verified) => {
                     let mut out = vec![0];
                     out.extend_from_slice(&verified.challenge_id);
@@ -104,7 +123,7 @@ impl Verifier {
         ttl: f64,
         bind: &[u8],
         salt: &[u8],
-        now: u64,
+        now: f64,
     ) -> Result<Vec<u8>, JsError> {
         let request = IssueRequest {
             key_id: KeyId::new(byte_arg("keyId", key_id)?),
@@ -115,7 +134,7 @@ impl Verifier {
             ttl: TtlSecs::new(byte_arg("ttl", ttl)?),
             salt: Salt::new(array_arg("salt", salt)?),
         };
-        Ok(issue(&self.ring, &request, UnixSecs::new(now))?
+        Ok(issue(&self.ring, &request, now_arg(now)?)?
             .as_bytes()
             .to_vec())
     }
@@ -206,8 +225,13 @@ impl Solver {
     /// Tries at most `budget` nonces. Returns `[0, permille_hi, permille_lo]`
     /// while pending, `[1, nonce (8, big-endian)]` when solved (the solution
     /// bytes) or `[2]` when the nonce space is exhausted.
-    pub fn step(&mut self, budget: u32) -> Vec<u8> {
-        match self.inner.step(u64::from(budget)) {
+    ///
+    /// # Errors
+    ///
+    /// Throws when `budget` is not an integer from 0 to 4,294,967,295.
+    pub fn step(&mut self, budget: f64) -> Result<Vec<u8>, JsError> {
+        let budget = int_arg("budget", budget, u64::from(u32::MAX))?;
+        Ok(match self.inner.step(budget) {
             Step::Pending { permille } => {
                 let [hi, lo] = permille.to_be_bytes();
                 vec![0, hi, lo]
@@ -218,6 +242,6 @@ impl Solver {
                 out
             }
             Step::Exhausted => vec![2],
-        }
+        })
     }
 }

@@ -269,6 +269,52 @@ mod tests {
         assert_eq!(fake.calls, 5, "the worker ran a batch after the cancel");
     }
 
+    /// Reports a rising permille and checks, before each batch, that the value
+    /// the worker stored for the previous batch is what it reported.
+    struct Ramp {
+        shared: Arc<Shared>,
+        calls: u16,
+    }
+
+    impl Stepper for Ramp {
+        fn step(&mut self, _budget: u64) -> Step {
+            assert_eq!(
+                self.shared.permille.load(Ordering::Relaxed),
+                self.calls * 10,
+                "progress was not stored after the previous batch"
+            );
+            self.calls += 1;
+            if self.calls > 5 {
+                Step::Exhausted
+            } else {
+                Step::Pending {
+                    permille: self.calls * 10,
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn progress_is_stored_after_every_batch_and_the_end_is_sticky() {
+        let shared = Arc::new(Shared::new());
+        let mut ramp = Ramp {
+            shared: Arc::clone(&shared),
+            calls: 0,
+        };
+        drive(&mut ramp, &shared);
+        assert_eq!(shared.permille.load(Ordering::Relaxed), 50);
+        assert_eq!(shared.state.load(Ordering::Acquire), EXHAUSTED);
+        let mut worker = Worker::spawn(Fake {
+            shared: Arc::new(Shared::new()),
+            calls: 0,
+            cancel_during: usize::MAX,
+            end_after: 3,
+        })
+        .unwrap();
+        assert_eq!(wait_for_end(&mut worker), Poll::Exhausted);
+        assert_eq!(worker.poll(), Poll::Exhausted, "a terminal state is sticky");
+    }
+
     #[test]
     fn a_range_that_ends_is_exhausted_and_progress_is_stored() {
         let shared = Arc::new(Shared::new());

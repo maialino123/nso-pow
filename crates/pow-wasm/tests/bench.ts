@@ -35,7 +35,7 @@ for (const c of doc.cases.filter((x: any) => x.op === "verify")) {
     challenge: unhex(c.challenge),
     solution: unhex(c.solution),
     bind: unhex(c.bind),
-    now: BigInt(c.now),
+    now: c.now,
   });
 }
 

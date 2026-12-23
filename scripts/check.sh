@@ -72,7 +72,7 @@ step unsafe
 # file of pow-godot. Code that wasm-bindgen generates is macro output, so it
 # appears in no source file and needs no exemption here; the crate-root rule
 # below is where pow-wasm is excepted.
-unsafe_hits=$(grep -rnE '(^|[^[:alnum:]_"/])unsafe[[:space:]]*(fn|impl|trait|extern|\{)' crates fuzz/fuzz_targets --include='*.rs' |
+unsafe_hits=$(grep -rnE '(^|[^[:alnum:]_"/])unsafe[[:space:]]*(fn|impl|trait|extern|\{|\()' crates fuzz/fuzz_targets --include='*.rs' |
     grep -vE '^crates/pow-core/tests/verify_alloc\.rs:' |
     grep -vE '^crates/pow-godot/src/lib\.rs:[0-9]+:unsafe impl ExtensionLibrary for ' || true)
 [ -z "$unsafe_hits" ] || fail "unsafe code outside the documented exceptions:
@@ -95,7 +95,7 @@ done
 # allows (the crate-root unsafe_code allow and the node module's lint allow).
 [ "$(grep -c '^unsafe impl ExtensionLibrary for ' crates/pow-godot/src/lib.rs)" = 1 ] ||
     fail "crates/pow-godot/src/lib.rs must hold exactly one unsafe impl ExtensionLibrary"
-godot_allows=$(grep -rnE '#!?\[allow\(' crates/pow-godot/src | sed -E 's/:[0-9]+:/: /')
+godot_allows=$(grep -rnE '(allow|expect)\(' crates/pow-godot/src | grep -E '#!?\[|cfg_attr' | sed -E 's/:[0-9]+:/: /')
 expected_allows='crates/pow-godot/src/lib.rs: #![allow(unsafe_code)]
 crates/pow-godot/src/node.rs: #![allow(clippy::needless_pass_by_value)]'
 [ "$(printf '%s\n' "$godot_allows" | sort)" = "$(printf '%s\n' "$expected_allows" | sort)" ] ||
@@ -105,14 +105,14 @@ $godot_allows"
 step threads
 # No thread, atomic or clock in the library crates; pow-godot's worker is the
 # one place (it is the Godot client's background solver).
-thread_hits=$(grep -rnE 'std::thread|std::sync::atomic|Atomic[A-Z][a-z0-9]+|std::time::Instant|SystemTime|thread::spawn' \
+thread_hits=$(grep -rnE 'std::thread|std::sync::atomic|Atomic[A-Z][a-z0-9]+|std::time|Instant|SystemTime|thread::spawn' \
     crates/pow-core/src crates/pow-solver/src crates/pow-wasm/src --include='*.rs' || true)
 [ -z "$thread_hits" ] || fail "thread, atomic or clock use outside pow-godot:
 $thread_hits"
 
 step tier-literals
 # A tier or cap `bits` value is defined in tiers.rs alone (and only read elsewhere).
-tier_hits=$(grep -rnE '(tier[12]?|cap|d0)[a-z_0-9]*bits[a-z_0-9]*[[:space:]]*(:[^=]*)?=[[:space:]]*[0-9]' crates fuzz/fuzz_targets \
+tier_hits=$(grep -rniE '(tier[12]?|cap|d0)[a-z_0-9]*bits[a-z_0-9]*[[:space:]]*(:[^=]*)?=[[:space:]]*[0-9]' crates fuzz/fuzz_targets \
     --include='*.rs' | grep -vE '^crates/pow-core/src/tiers\.rs:' | grep -vE '^[^:]*/(tests|examples|benches)/' || true)
 [ -z "$tier_hits" ] || fail "a tier bits value is assigned outside tiers.rs:
 $tier_hits"

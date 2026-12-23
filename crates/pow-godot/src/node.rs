@@ -11,12 +11,29 @@ use nso_pow::{Challenge, TIER_TABLE};
 
 use crate::worker::{Poll, Worker};
 
+/// Where a solve is. `Delivering` lasts from the moment the worker ended until
+/// the deferred release runs, so a handler of the terminal signal sees the node
+/// idle and no stale signal can follow a new solve.
+#[derive(Default)]
+enum Phase {
+    #[default]
+    Idle,
+    Running(Worker),
+    Delivering,
+}
+
 /// The class holds at most one worker: a live solve refuses a second `solve`.
+///
+/// Signals are queued for the engine to emit after the Rust call returns. A
+/// handler may call `solve`, `cancel` and `queue_free` on the node (Godot itself
+/// refuses `free()` while an object emits a signal, for every class). Freeing a
+/// node that is mid-solve joins its worker, up to one batch (about 1 ms) each;
+/// a scene holding many solvers should `cancel()` them before freeing them.
 #[derive(GodotClass)]
 #[class(init, base = Node)]
 struct PowSolver {
     base: Base<Node>,
-    worker: Option<Worker>,
+    phase: Phase,
     last_permille: Option<u16>,
 }
 
@@ -60,7 +77,7 @@ impl PowSolver {
     /// Starts a solve of a 50-byte challenge on a worker thread.
     #[func]
     fn solve(&mut self, challenge: PackedByteArray) {
-        if self.worker.is_some() {
+        if !matches!(self.phase, Phase::Idle) {
             self.refuse(Self::FAIL_BUSY, 0);
         } else if !self.base().is_inside_tree() {
             self.refuse(Self::FAIL_NOT_IN_TREE, 0);
@@ -69,7 +86,7 @@ impl PowSolver {
                 Err(reject) => self.refuse(Self::FAIL_BAD_CHALLENGE, i64::from(reject.code())),
                 Ok(challenge) => match Worker::start(&challenge) {
                     Ok(worker) => {
-                        self.worker = Some(worker);
+                        self.phase = Phase::Running(worker);
                         self.last_permille = None;
                     }
                     Err(_) => self.refuse(Self::FAIL_THREAD, 0),
@@ -81,15 +98,22 @@ impl PowSolver {
     /// Asks the worker to stop; `cancelled` follows. Does nothing when idle.
     #[func]
     fn cancel(&mut self) {
-        if let Some(worker) = &self.worker {
+        if let Phase::Running(worker) = &self.phase {
             worker.cancel();
         }
     }
 
-    /// True from a successful `solve` until the terminal signal is emitted.
+    /// True from a successful `solve` until the terminal signal is delivered.
     #[func]
     fn is_solving(&self) -> bool {
-        self.worker.is_some()
+        !matches!(self.phase, Phase::Idle)
+    }
+
+    /// Ends the delivery of a terminal signal; queued behind it, never called
+    /// from a script.
+    #[func]
+    fn _release(&mut self) {
+        self.phase = Phase::Idle;
     }
 
     /// The tier table: `tier1_base_bits`, `tier1_max_bits`, `tier2_bits`,
@@ -109,16 +133,21 @@ impl PowSolver {
         self.emit("failed", &[reason.to_variant(), reject_code.to_variant()]);
     }
 
-    /// Emits through the base so a handler may call back into this node.
+    /// Queues the signal for the engine to emit after this call returns: a
+    /// handler may then `free()` the node without freeing it under a running
+    /// Rust method (which gdext cannot survive).
     fn emit(&mut self, signal: &str, args: &[Variant]) {
-        self.base_mut().emit_signal(&StringName::from(signal), args);
+        let mut all = vec![StringName::from(signal).to_variant()];
+        all.extend_from_slice(args);
+        self.base_mut().call_deferred("emit_signal", &all);
     }
 
-    /// Leaves the live state first, then emits: the node is idle when the
-    /// handler runs, and the worker is already joined.
-    fn finish(&mut self, signal: &str, args: &[Variant]) {
-        self.worker = None;
+    /// Ends the solve: the worker is already joined; the node stays busy until
+    /// the queued release, which runs right before the queued signal.
+    fn deliver(&mut self, signal: &str, args: &[Variant]) {
+        self.phase = Phase::Delivering;
         self.last_permille = None;
+        self.base_mut().call_deferred("_release", &[]);
         self.emit(signal, args);
     }
 }
@@ -136,7 +165,7 @@ impl INode for PowSolver {
     }
 
     fn process(&mut self, _delta: f64) {
-        let Some(worker) = self.worker.as_mut() else {
+        let Phase::Running(worker) = &mut self.phase else {
             return;
         };
         match worker.poll() {
@@ -148,21 +177,17 @@ impl INode for PowSolver {
             }
             Poll::Solved(solution) => {
                 let bytes = PackedByteArray::from(solution.to_bytes().as_slice());
-                self.finish("solved", &[bytes.to_variant()]);
+                self.deliver("solved", &[bytes.to_variant()]);
             }
-            Poll::Exhausted => {
-                self.finish(
-                    "failed",
-                    &[Self::FAIL_EXHAUSTED.to_variant(), 0i64.to_variant()],
-                );
-            }
-            Poll::Cancelled => self.finish("cancelled", &[]),
-            Poll::Died => {
-                self.finish(
-                    "failed",
-                    &[Self::FAIL_THREAD.to_variant(), 0i64.to_variant()],
-                );
-            }
+            Poll::Exhausted => self.deliver(
+                "failed",
+                &[Self::FAIL_EXHAUSTED.to_variant(), 0i64.to_variant()],
+            ),
+            Poll::Cancelled => self.deliver("cancelled", &[]),
+            Poll::Died => self.deliver(
+                "failed",
+                &[Self::FAIL_THREAD.to_variant(), 0i64.to_variant()],
+            ),
         }
     }
 }

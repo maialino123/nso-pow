@@ -12,6 +12,8 @@ var vectors_dir := ""
 
 
 func _initialize() -> void:
+	# A runtime error in this script would leave the tree running forever.
+	create_timer(180.0).timeout.connect(func(): _fail("watchdog: the test did not finish in 180 s"))
 	_run()
 
 
@@ -113,6 +115,7 @@ func _run() -> void:
 		var before := events.size()
 		if want != 0:
 			solver.solve(challenge)
+			await process_frame
 			var ev: Array = events[before] if events.size() > before else []
 			if ev.size() != 3 or ev[0] != "failed" or ev[1] != FAIL_BAD_CHALLENGE or ev[2] != want:
 				_fail(c["id"] + ": challenge reject")
@@ -173,6 +176,7 @@ func _lifecycle(doc: Variant) -> bool:
 
 	# Busy: a second solve is refused and the running one is untouched; cancel
 	# works; solve right after cancel still answers busy until `cancelled`.
+	# Signals are queued for the engine to emit, so each is read after a frame.
 	var node := _node(events)
 	await process_frame
 	node.solve(hard)
@@ -180,15 +184,17 @@ func _lifecycle(doc: Variant) -> bool:
 		_fail("is_solving after solve")
 		return false
 	node.solve(hard)
+	await process_frame
 	if events != [["failed", FAIL_BUSY, 0]]:
 		_fail("second solve while running: %s" % [events])
 		return false
 	node.cancel()
 	node.solve(hard)
-	if events.size() != 2 or events[1] != ["failed", FAIL_BUSY, 0]:
+	var event: Array = await _wait_event(events, 1)
+	if event != ["failed", FAIL_BUSY, 0]:
 		_fail("solve right after cancel: %s" % [events])
 		return false
-	var event: Array = await _wait_event(events, 2)
+	event = await _wait_event(events, 2)
 	if event != ["cancelled"] or node.is_solving():
 		_fail("cancel did not end in a cancelled signal: %s" % [event])
 		return false
@@ -199,6 +205,7 @@ func _lifecycle(doc: Variant) -> bool:
 	var loose_events: Array = []
 	loose.failed.connect(func(reason: int, code: int): loose_events.append([reason, code]))
 	loose.solve(easy)
+	await process_frame
 	if loose_events != [[FAIL_NOT_IN_TREE, 0]]:
 		_fail("solve outside the tree: %s" % [loose_events])
 		return false
@@ -230,6 +237,34 @@ func _lifecycle(doc: Variant) -> bool:
 		return false
 	checked += 1
 
+	# queue_free() inside handlers (Godot itself refuses free() while an object
+	# emits a signal, for every class): once from `solved`, once from a refusal.
+	var free_events: Array = []
+	var freed_in_solved := _node(free_events)
+	await process_frame
+	freed_in_solved.solved.connect(func(_solution: PackedByteArray): freed_in_solved.queue_free())
+	freed_in_solved.solve(easy)
+	waited = 0
+	while is_instance_valid(freed_in_solved) and waited < 30000:
+		await process_frame
+		waited += 1
+	if is_instance_valid(freed_in_solved):
+		_fail("queue_free() in the solved handler")
+		return false
+	var freed_in_failed := _node(free_events)
+	await process_frame
+	freed_in_failed.failed.connect(func(_reason: int, _code: int): freed_in_failed.queue_free())
+	freed_in_failed.solve(hard)
+	freed_in_failed.solve(hard)  # refused: busy
+	waited = 0
+	while is_instance_valid(freed_in_failed) and waited < 30000:
+		await process_frame
+		waited += 1
+	if is_instance_valid(freed_in_failed):
+		_fail("queue_free() in the failed handler")
+		return false
+	checked += 1
+
 	# A paused tree still delivers the result.
 	var paused_events: Array = []
 	var paused_node := _node(paused_events)
@@ -258,17 +293,45 @@ func _lifecycle(doc: Variant) -> bool:
 	exit_node.queue_free()
 	checked += 1
 
-	# Freeing solving nodes joins their threads promptly and leaves nothing behind.
-	var start := Time.get_ticks_usec()
-	for i in 50:
+	# Solvers do not leak threads: 30 nodes each with a live worker, cancelled
+	# and freed, leave the process with the threads it started with. (Freeing
+	# solving nodes without cancelling them first joins one after the other,
+	# each up to a batch long; cancel first when a scene holds many solvers.)
+	var threads_before := _thread_count()
+	var victims: Array = []
+	for i in 30:
 		var victim: Node = ClassDB.instantiate("PowSolver")
 		root.add_child(victim)
 		victim.solve(hard)
+		victims.append(victim)
+	var peak := _thread_count()
+	if threads_before >= 0 and peak < threads_before + 20:
+		_fail("the workers did not start: %d threads before, %d with 30 solving" % [threads_before, peak])
+		return false
+	for victim in victims:
+		victim.cancel()
+	var start := Time.get_ticks_usec()
+	for victim in victims:
 		victim.free()
 	var elapsed_ms := (Time.get_ticks_usec() - start) / 1000.0
-	if elapsed_ms > 5000.0:
-		_fail("freeing 50 solving nodes took %.1f ms" % elapsed_ms)
+	await process_frame
+	var threads_after := _thread_count()
+	if threads_before >= 0 and threads_after > threads_before + 5:
+		_fail("threads left behind: %d before, %d after freeing 30 solvers" % [threads_before, threads_after])
 		return false
-	print("POW_GODOT: freed 50 solving nodes in %.1f ms" % elapsed_ms)
+	print("POW_GODOT: threads before %d, with 30 solving %d, after free %d; freeing took %.1f ms" % [threads_before, peak, threads_after, elapsed_ms])
 	checked += 1
 	return true
+
+
+# Threads of this process, or -1 where the platform gives no cheap way to count.
+func _thread_count() -> int:
+	if FileAccess.file_exists("/proc/self/status"):
+		for line in FileAccess.get_file_as_string("/proc/self/status").split("\n"):
+			if line.begins_with("Threads:"):
+				return int(line.get_slice(":", 1).strip_edges())
+	elif OS.get_name() == "macOS":
+		var out := []
+		if OS.execute("/bin/ps", ["-M", "-p", str(OS.get_process_id())], out) == 0:
+			return String(out[0]).strip_edges().split("\n").size() - 1
+	return -1

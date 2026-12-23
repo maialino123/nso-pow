@@ -71,7 +71,8 @@ failed_a_test() {
     esac
 }
 
-if printf '%s' "$mutants" | grep -q ':bun:'; then
+case $mutants in *:bun:*) need_bun=1 ;; *) need_bun=0 ;; esac
+if [ "$need_bun" = 1 ]; then
     command -v bun >/dev/null && command -v wasm-bindgen >/dev/null || {
         echo "planted: the bun mutants need bun and the wasm-bindgen CLI" >&2
         exit 2
