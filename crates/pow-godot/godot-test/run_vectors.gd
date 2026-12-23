@@ -326,8 +326,9 @@ func _lifecycle(doc: Variant) -> bool:
 
 # Threads of this process, or -1 where the platform gives no cheap way to count.
 func _thread_count() -> int:
-	if FileAccess.file_exists("/proc/self/status"):
-		for line in FileAccess.get_file_as_string("/proc/self/status").split("\n"):
+	var status := FileAccess.open("/proc/self/status", FileAccess.READ)  # Linux; file_exists() is false for /proc
+	if status != null:
+		for line in status.get_as_text().split("\n"):
 			if line.begins_with("Threads:"):
 				return int(line.get_slice(":", 1).strip_edges())
 	elif OS.get_name() == "macOS":
