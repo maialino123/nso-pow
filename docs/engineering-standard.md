@@ -17,7 +17,7 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-1.7 | n/a: no queued frames. |
 | STD-2.1 | n/a: no runtime; the library spawns nothing. |
 | STD-2.2 | n/a: no shared per-connection state. |
-| STD-2.3 | adopted: no atomics, no locks, no threads in the libraries (the only `thread_local!` is in the counting-allocator test). |
+| STD-2.3 | adopted: no atomics, no locks, no threads in `pow-core`, `pow-solver` and `pow-wasm` (the only `thread_local!` is in the counting-allocator test). `pow-godot` is the one exception: its worker (`worker.rs`) uses atomics only, no lock (`check.sh` greps the other crates). |
 | STD-2.4 | n/a: no channels. |
 | STD-3.1 | n/a: no async code. |
 | STD-3.2 | n/a: no `select!` loops. |
@@ -25,8 +25,8 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-3.4 | n/a: no async loops. |
 | STD-3.5 | n/a: no event loop; the only blocking call is `pow-bench` running `ak host status` outside any hot path. |
 | STD-4.1 | n/a: no reservations. |
-| STD-4.2 | adopted: no `Drop` impls. |
-| STD-4.3 | n/a: no tasks or threads (`Solver::split` returns solvers; the caller owns threads). |
+| STD-4.2 | adopted: no `Drop` impls, except `Worker` in `pow-godot`, whose `Drop` cancels and joins its thread (unit-tested). |
+| STD-4.3 | adopted for the one thread: `pow-godot`'s worker is owned by the node, joined on terminal state and on `Drop`, at most one per node. The other crates spawn nothing (`Solver::split` returns solvers; the caller owns threads). |
 | STD-4.4 | n/a: no locks; the library does not choose `panic`. |
 | STD-5.1 | adopted: `thiserror` enums (`Reject`, `IssueError`, `KeyRingError`, `SolverError`, and `BenchError` in `pow-bench`); no `String` errors, no `anyhow`. |
 | STD-5.2 | n/a: no connections. `Reject` maps to exactly one metric label (`Reject::label`). |
@@ -41,7 +41,7 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-7.4 | adopted: `scripts/loc-cap.sh`, 400 production lines per file, from the first commit. |
 | STD-8.1 | adopted: `[workspace.lints]` is the only source; `lints.workspace = true` in every crate; in-code lint attributes are `#![forbid(unsafe_code)]` in crate roots, and crate-level `#![allow(...)]` only in test targets (`tests/*.rs`, `benches/*.rs`), which STD-8.1 permits ("`#[allow]` on `#[cfg(test)]` code, test targets"), plus the same in the `examples/gen-vectors.rs` tooling target, which is an `nso-pow` choice named here (it is test tooling, never shipped; its `Gen::reject` helper keeps six parameters against STD-6.3, the one named exception). The counting-allocator test additionally has `#![allow(unsafe_code)]` (STD-8.3/9.4). |
 | STD-8.2 | adopted: `rust-toolchain.toml`, `rust-version`, `--locked` everywhere, `cargo deny check`. |
-| STD-8.3 | adopted with one written exception (section "STD-8.3 exception"). |
+| STD-8.3 | adopted with written exceptions (section "STD-8.3 exception"). |
 | STD-9.1 | adopted for the one state machine, `Solver` (property tests: split ranges disjoint and covering; random `step` / `split` sequences keep `tried` non-decreasing, `remaining` shrinking, `Solved` / `Exhausted` sticky; every solved nonce verifies); `verify` is a pure function covered by `verify_props`. |
 | STD-9.2 | adopted with one waived part (approved by the post-PR kongming review): fuzz targets `decode_challenge`, `decode_solution`, `verify_any`, committed corpora; `check.sh` compiles the fuzz crate (`cargo check --manifest-path fuzz/Cargo.toml`) so it cannot rot, and `scripts/fuzz.sh` runs them by hand. No scheduled run: the repository has no always-on runner and hosted minutes follow the cost hygiene of ADR 0011 (an owner call; a scheduled workflow is a one-file addition). Conditions: (1) `sh scripts/fuzz.sh` (60 s per target) with its `fuzz: OK` output in the PR body is required for any PR that touches `challenge.rs`, solution decoding, `verify.rs`, `mac.rs` or `bind.rs`, and before every release tag; (2) the waiver covers `pow-core` and `pow-solver` only, and a decoder of untrusted bytes added at a binding boundary gets its own fuzz target under the same rule; (3) it is revisited, and a scheduled run added, the first time an always-on runner exists or if fuzzing ever finds a bug by hand. |
 | STD-9.3 | n/a: new code, nothing moved. |
@@ -72,8 +72,9 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
   block) plus one unkeyed BLAKE3 of 58 bytes (one block) plus fixed-size constant-time compares; nothing scales with the
   input beyond the fixed 50 + 8 bytes, and the length checks run before any hashing. A counting-allocator test proves zero
   allocations.
-- **POW-2** `pow-core` and `pow-solver` read no clock, no RNG, no environment, no file or socket, and spawn no thread. The
-  caller passes `now`, `salt` and keys. `pow-bench` is the only crate that touches the host.
+- **POW-2** `pow-core`, `pow-solver` and `pow-wasm` read no clock, no RNG, no environment, no file or socket, and spawn no
+  thread. The caller passes `now`, `salt` and keys. `pow-bench` is the only crate that touches the host, and `pow-godot` is the
+  only crate with a thread (one worker per solve) and a monotonic clock (to size batches); `scripts/check.sh` greps the others.
 - **POW-3** `std` is kept (decided; `no_std` is not pursued).
 - **POW-4** `vectors/pow-v1-vectors.json` is pinned by `vectors/pow-v1-vectors.json.sha256` (64 lowercase hex + newline).
   Every protocol or vector change bumps the pin; `scripts/check.sh` and `tests/vectors.rs` fail on drift. Vectors carry
@@ -102,6 +103,22 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
   through a PR whose body says so; `cargo semver-checks` is adopted once two consumers pin different versions (edge reply
   section 2a).
 
+- **POW-14** Glue holds no logic. `pow-wasm` and `pow-godot/src/node.rs` check arguments, convert types and forward; the Godot
+  worker (`worker.rs`: thread, cancel flag, time-sized batches) is runtime code in its own plain-Rust module with unit tests, and
+  holds no puzzle logic.
+- **POW-15** One WASM artifact, one pin: the pair (`pow_wasm_bg.wasm` sha256, `pow_wasm.js` sha256). The glue hash is committed in
+  `wasm/pow_wasm.js.sha256` (the one place) and `scripts/build-wasm.sh` fails when the generated glue differs, so a glue change is a
+  reviewed commit; the `.wasm` hash is taken from the attested release `SHA256SUMS`. The artifact carries both roles by contract
+  (`pow-v1` section 9), which relaxes POW-11 for `pow-wasm` only. Consumers verify with
+  `gh attestation verify <asset> -R maialino123/nso-pow --signer-workflow maialino123/nso-pow/.github/workflows/release.yml --source-ref refs/tags/<tag>`,
+  then `sha256sum -c SHA256SUMS`, and hash the embedded `.wasm` bytes before `initSync`.
+- **POW-16** The library the headless Godot test loads is the library that is released: no test-only feature exists.
+- **POW-17** Tier values come from `crates/pow-core/src/tiers.rs` alone. The exported form is `tiers/pow-v1-tiers.json`
+  (generated; `check.sh` regenerates and compares); the Bun and Godot tests compare their accessors with it.
+- **POW-18** Release assets are built by Actions from the tag with the pinned toolchain and published with `SHA256SUMS` and build
+  provenance (`.github/workflows/release.yml`); nothing is released from a developer machine. The publish job refuses a tag whose
+  commit is not an ancestor of `main`. A repository tag ruleset for `v*` and required status checks are owner settings.
+
 ## Toolchain
 
 - Pin: `rust-toolchain.toml` `channel = "1.100.1"` with `rustfmt` and `clippy`, and `rust-version = "1.100.1"` in
@@ -125,18 +142,21 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
 
 ## STD-8.3 exception
 
-STD-8.3 requires `#![forbid(unsafe_code)]` in every crate root. `nso-pow` follows it in `pow-core`, `pow-solver` and
-`pow-bench`, and no crate has an exception except the counting-allocator test target
-(`crates/pow-core/tests/verify_alloc.rs`, `#![allow(unsafe_code)]`, STD-9.4). The binding crates `pow-wasm` and `pow-godot` come later.
-The rule, enforced by `scripts/check.sh` from the first commit: the **only** unsafe code allowed in the repository outside the counting-allocator
-test is (a) the single line `unsafe impl ExtensionLibrary for ...` in the root file `crates/pow-godot/src/lib.rs`, which
-gdext requires, and (b) glue generated by wasm-bindgen in `pow-wasm`. `scripts/check.sh` runs a grep that fails on any `unsafe` item (`unsafe fn`, `unsafe impl`, `unsafe trait`, `unsafe {`,
-`unsafe extern`) anywhere in `crates` or `fuzz/fuzz_targets` (sources, tests, benches, examples) outside the counting-allocator test and
-`crates/pow-godot/src/lib.rs` (one `unsafe impl ExtensionLibrary` line); a second grep that allows the `unsafe_code` lint name only in
-crate roots, the counting-allocator test and the binding crates; and a third that fails when a crate root lacks
-`#![forbid(unsafe_code)]` (the `pow-godot` and `pow-wasm` roots excepted). Code that wasm-bindgen generates is macro output and
-appears in no source file, so the item grep needs no `pow-wasm` exemption.
-The grep itself is in `scripts/check.sh`.
+STD-8.3 requires `#![forbid(unsafe_code)]` in every crate root. `pow-core`, `pow-solver`, `pow-bench` and `pow-wasm` follow it
+(wasm-bindgen 0.2.130 output passes under `forbid`). Exceptions, all enforced by `scripts/check.sh`:
+
+- the counting-allocator test (`crates/pow-core/tests/verify_alloc.rs`, `#![allow(unsafe_code)]`, STD-9.4);
+- `pow-godot`: its crate root carries `#![allow(unsafe_code)]` instead of `forbid`, because gdext requires the single
+  `unsafe impl ExtensionLibrary for ...` line in `crates/pow-godot/src/lib.rs` and its macros expand to code that needs the lint
+  allowed (an item-level allow does not work: the macro regenerates the impl). The root may contain `mod` declarations, the marker
+  struct and that one impl, nothing else unsafe. `node.rs` additionally carries `#![allow(clippy::needless_pass_by_value)]`: gdext
+  `#[func]` rejects reference parameters while pedantic clippy rejects by-value parameters it does not consume.
+
+`scripts/check.sh` fails on any `unsafe` item (`unsafe fn`, `unsafe impl`, `unsafe trait`, `unsafe {`, `unsafe extern`) anywhere in
+`crates` or `fuzz/fuzz_targets` outside the counting-allocator test and that one line; on the `unsafe_code` lint name in any file that
+is not a crate root or the counting-allocator test; on a crate root (other than `pow-godot`) that lacks `#![forbid(unsafe_code)]`; on
+`pow-godot` having other than exactly one `unsafe impl ExtensionLibrary` line; and on any in-code `allow(` in `pow-godot/src` other than
+the two above. Macro output (wasm-bindgen, gdext) appears in no source file.
 
 ## Role split checks
 
@@ -145,3 +165,22 @@ no-verifier configuration would never compile in the gate by accident. `scripts/
 `cargo clippy -p pow-core --no-default-features --locked -- -D warnings`; `cargo build -p pow-solver --locked`; and
 `cargo tree -p pow-solver -e normal,features --locked`, failing when its output contains `verifier` or `subtle`. The edge
 side is `cargo tree -p pow-core -e normal,features --features verifier --locked` containing neither `pow-solver`.
+
+The binding crates add to that: `cargo tree -p pow-godot -e normal,features --locked` must contain neither `verifier` nor `subtle`
+(the client links the solver, never the verifier); `cargo tree -p pow-wasm ...` must contain both the solver and the verifier (one
+artifact, two roles, by contract).
+
+## Binding crates and release
+
+- `crates/pow-wasm`: glue for `wasm32-unknown-unknown`; `sh scripts/build-wasm.sh` builds it with the pinned `wasm-bindgen-cli`
+  (`--target web`, so a compiled binary can embed the `.wasm` and no path is resolved at run time) and `bun test
+  crates/pow-wasm/tests/vectors.test.ts` runs the pinned vectors through it; `sh scripts/check-wasm-embed.sh` proves the embedding in a
+  `bun build --compile --target=bun-linux-arm64-musl` binary.
+- `crates/pow-godot`: a gdext `Node` class `PowSolver` with a worker thread; `sh scripts/run-godot-test.sh` builds the release library
+  and runs the headless project in `crates/pow-godot/godot-test` (`GODOT_BIN` picks the binary). Known engine limit: the first
+  `--import` of a project with no `.godot/` directory exits 134 when an extension registers a class (godotengine/godot#111048, #111645;
+  fix PR #123658 not merged); the script seeds `.godot/extension_list.cfg` first, which avoids it, and never retries a failing import.
+- Reviewed WASM glue hash: `wasm/pow_wasm.js.sha256`. Release: push a `vX.Y.Z` tag on a commit that is on `main`;
+  `.github/workflows/release.yml` builds, attests and publishes. Toolchain pin 1.100.1 (the MSRV), wasm-bindgen 0.2.130, godot-rust
+  0.5.6 with `api-4-7`, Godot 4.7.2 for the test, Android NDK 27.0.12077973 (16 KB page alignment). 32-bit ARM Android is not built
+  (godot-rust 0.5.6 fails a size/alignment assertion there).

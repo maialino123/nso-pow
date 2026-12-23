@@ -1,0 +1,22 @@
+[package]
+name = "pow-godot"
+description = "Godot 4 extension (GDExtension) of nso-pow: a BLAKE3 solver on a worker thread with progress and cancel signals. No verifier."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+godot.workspace = true
+# The client links the codec, the puzzle check and the solver, never the verifier.
+pow-core.workspace = true
+pow-solver.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
