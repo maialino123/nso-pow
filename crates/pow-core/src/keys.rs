@@ -99,13 +99,21 @@ impl KeyRing {
         Ok(())
     }
 
-    /// Drops the key under `id`; returns whether there was one.
+    /// Drops the key under `id`; returns whether there was one. The key is
+    /// zeroized where it sits in the ring.
     pub fn remove(&mut self, id: KeyId) -> bool {
-        self.slots
+        let Some(slot) = self
+            .slots
             .iter_mut()
             .find(|slot| slot.as_ref().is_some_and(|(k, _)| *k == id))
-            .and_then(Option::take)
-            .is_some()
+        else {
+            return false;
+        };
+        // Assign, never `Option::take`: assignment drops the old key in place,
+        // so the ring's own slot is wiped. `take` moves the key to a temporary,
+        // wipes that, and leaves the key bytes behind in the slot.
+        *slot = None;
+        true
     }
 
     /// Whether a key is bound to `id`.

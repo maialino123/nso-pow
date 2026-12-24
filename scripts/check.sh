@@ -56,6 +56,14 @@ printf '%s\n' "$wasm_tree" | grep -q 'pow-solver' || fail "pow-wasm does not lin
 printf '%s\n' "$wasm_tree" | grep -q 'verifier' || fail "pow-wasm does not link the verifier"
 # END role-split
 
+step key-slot
+# A key leaves its ring slot by assignment, which drops it in place. `take`,
+# `replace` and `swap` move it to a temporary and leave the bytes in the slot,
+# and no safe test can see that, so the call is refused in production code.
+slot_hits=$(awk '/^[[:space:]]*#\[cfg\(test\)\]/ { exit } /^[[:space:]]*\/\// { next } /\.take\(\)|Option::take|mem::(take|replace|swap)/ { print FILENAME ":" FNR ": " $0 }' crates/pow-core/src/keys.rs)
+[ -z "$slot_hits" ] || fail "a key is moved out of its slot instead of dropped in place:
+$slot_hits"
+
 step test
 cargo test --workspace --locked
 
