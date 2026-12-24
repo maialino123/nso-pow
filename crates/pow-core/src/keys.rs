@@ -3,6 +3,7 @@
 use core::fmt;
 
 use thiserror::Error;
+use zeroize::Zeroize;
 
 use crate::KeyId;
 
@@ -10,19 +11,37 @@ use crate::KeyId;
 /// previous); a few more allow a long overlap without a heap.
 pub const MAX_KEYS: usize = 8;
 
-/// A 32-byte MAC key. Its `Debug` output is redacted and there is no getter.
+/// Secret material that is zeroized whenever an owner of it is dropped.
+///
+/// `Clone` yields a second owner with its own `Drop`, so every copy is wiped.
 #[derive(Clone)]
-pub struct Key([u8; 32]);
+struct Wiped<T: Zeroize>(T);
+
+impl<T: Zeroize> Drop for Wiped<T> {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+/// A 32-byte MAC key. Its `Debug` output is redacted and there is no getter.
+///
+/// The 32 bytes are zeroized when the key is dropped, and so is every clone
+/// and every key a [`KeyRing`] drops or [`removes`](KeyRing::remove). This
+/// covers the storage this crate owns: [`Key::new`] takes the array by value,
+/// so a copy the caller keeps, residue left by moving a key or a ring, and the
+/// key words BLAKE3 copies into its own state while hashing are out of reach.
+#[derive(Clone)]
+pub struct Key(Wiped<[u8; 32]>);
 
 impl Key {
     /// Wraps 32 key bytes.
     #[must_use]
     pub const fn new(bytes: [u8; 32]) -> Self {
-        Self(bytes)
+        Self(Wiped(bytes))
     }
 
     pub(crate) const fn as_array(&self) -> &[u8; 32] {
-        &self.0
+        &self.0.0
     }
 }
 
@@ -80,13 +99,21 @@ impl KeyRing {
         Ok(())
     }
 
-    /// Drops the key under `id`; returns whether there was one.
+    /// Drops the key under `id`; returns whether there was one. The key is
+    /// zeroized where it sits in the ring.
     pub fn remove(&mut self, id: KeyId) -> bool {
-        self.slots
+        let Some(slot) = self
+            .slots
             .iter_mut()
             .find(|slot| slot.as_ref().is_some_and(|(k, _)| *k == id))
-            .and_then(Option::take)
-            .is_some()
+        else {
+            return false;
+        };
+        // Assign, never `Option::take`: assignment drops the old key in place,
+        // so the ring's own slot is wiped. `take` moves the key to a temporary,
+        // wipes that, and leaves the key bytes behind in the slot.
+        *slot = None;
+        true
     }
 
     /// Whether a key is bound to `id`.
@@ -172,6 +199,70 @@ mod tests {
         );
         assert!(ring.remove(KeyId::new(3)));
         ring.insert(KeyId::new(100), key(1)).unwrap();
+    }
+
+    type Flag = std::rc::Rc<core::cell::Cell<bool>>;
+    type Flags = std::rc::Rc<core::cell::RefCell<Vec<Flag>>>;
+
+    /// A secret that records, on its own flag, that it was zeroized. Every
+    /// clone gets its own flag, so a wipe of the wrong value is visible.
+    struct Probe {
+        wiped: Flag,
+        all: Flags,
+    }
+
+    impl Probe {
+        fn new(all: &Flags) -> Self {
+            let wiped = Flag::default();
+            all.borrow_mut().push(wiped.clone());
+            Self {
+                wiped,
+                all: all.clone(),
+            }
+        }
+    }
+
+    impl Clone for Probe {
+        fn clone(&self) -> Self {
+            Self::new(&self.all)
+        }
+    }
+
+    impl Zeroize for Probe {
+        fn zeroize(&mut self) {
+            self.wiped.set(true);
+        }
+    }
+
+    #[test]
+    fn every_owner_wipes_itself_on_drop() {
+        let all = Flags::default();
+        let original = Wiped(Probe::new(&all));
+        let copy = original.clone();
+        let flags = all.borrow().clone();
+        assert_eq!(flags.len(), 2, "a clone is a second owner");
+        assert!(
+            flags.iter().all(|f| !f.get()),
+            "nothing is wiped while owned"
+        );
+        drop(copy);
+        assert!(flags[1].get(), "the clone was not wiped");
+        assert!(
+            !flags[0].get(),
+            "dropping the clone wiped the original early"
+        );
+        drop(original);
+        assert!(flags[0].get(), "the original was not wiped");
+        assert_eq!(all.borrow().len(), 2, "drop made a stray copy");
+    }
+
+    #[test]
+    fn keys_and_rings_own_drop_glue() {
+        assert!(core::mem::needs_drop::<Key>(), "Key lost its wipe");
+        assert!(
+            core::mem::needs_drop::<KeyRing>(),
+            "KeyRing does not drop its keys"
+        );
     }
 
     #[test]

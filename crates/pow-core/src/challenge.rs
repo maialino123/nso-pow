@@ -1,5 +1,8 @@
 //! The 50-byte challenge record of `pow-v1` section 2.
 
+use crate::bytes::get;
+#[cfg(feature = "verifier")]
+use crate::bytes::put;
 use crate::{Bind, Difficulty, KeyId, Nonce, Reject, Salt, TtlSecs, UnixSecs, puzzle};
 
 /// Layout version this crate speaks.
@@ -93,8 +96,8 @@ impl Challenge {
     #[cfg(feature = "verifier")]
     pub(crate) fn from_parts(fields: &Fields, mac: [u8; MAC_LEN]) -> Self {
         let mut bytes = [0u8; CHALLENGE_LEN];
-        bytes[..MAC_COVERED_LEN].copy_from_slice(&fields.covered());
-        bytes[OFF_MAC..].copy_from_slice(&mac);
+        put::<0, MAC_COVERED_LEN, CHALLENGE_LEN>(&mut bytes, &fields.covered());
+        put::<OFF_MAC, MAC_LEN, CHALLENGE_LEN>(&mut bytes, &mac);
         Self { bytes }
     }
 
@@ -121,8 +124,11 @@ impl Challenge {
     /// When the issuer made it, in Unix seconds.
     #[must_use]
     pub fn issued_at(&self) -> UnixSecs {
-        let [a, b, c, d] = self.array_at::<4>(OFF_ISSUED_AT);
-        UnixSecs::new(u64::from(u32::from_be_bytes([a, b, c, d])))
+        UnixSecs::new(u64::from(u32::from_be_bytes(get::<
+            OFF_ISSUED_AT,
+            4,
+            CHALLENGE_LEN,
+        >(&self.bytes))))
     }
 
     /// Lifetime in seconds.
@@ -147,37 +153,31 @@ impl Challenge {
     /// The issuer's random bytes.
     #[must_use]
     pub fn salt(&self) -> Salt {
-        Salt::new(self.array_at::<8>(OFF_SALT))
+        Salt::new(get::<OFF_SALT, 8, CHALLENGE_LEN>(&self.bytes))
     }
 
     /// The binding digest.
     #[must_use]
     pub fn bind(&self) -> Bind {
-        Bind::new(self.array_at::<16>(OFF_BIND))
+        Bind::new(get::<OFF_BIND, 16, CHALLENGE_LEN>(&self.bytes))
     }
 
     /// The truncated MAC. It doubles as the unique challenge id.
     #[must_use]
     pub fn mac(&self) -> [u8; MAC_LEN] {
-        self.array_at::<MAC_LEN>(OFF_MAC)
+        get::<OFF_MAC, MAC_LEN, CHALLENGE_LEN>(&self.bytes)
     }
 
     /// The bytes the MAC covers: every byte before it.
     #[cfg(feature = "verifier")]
     pub(crate) fn mac_input(&self) -> [u8; MAC_COVERED_LEN] {
-        self.array_at::<MAC_COVERED_LEN>(0)
+        get::<0, MAC_COVERED_LEN, CHALLENGE_LEN>(&self.bytes)
     }
 
     /// Whether `nonce` solves this challenge.
     #[must_use]
     pub fn is_solved_by(&self, nonce: Nonce) -> bool {
         puzzle::meets_target(&puzzle::digest(self, nonce), self.bits())
-    }
-
-    fn array_at<const N: usize>(&self, offset: usize) -> [u8; N] {
-        let mut out = [0u8; N];
-        out.copy_from_slice(&self.bytes[offset..offset + N]);
-        out
     }
 }
 
@@ -200,11 +200,11 @@ impl Fields {
         out[1] = self.puzzle.alg_id();
         out[2] = self.puzzle.param_set_id();
         out[OFF_BITS] = self.puzzle.bits().get();
-        out[OFF_ISSUED_AT..OFF_TTL].copy_from_slice(&self.issued_at.to_be_bytes());
+        put::<OFF_ISSUED_AT, 4, MAC_COVERED_LEN>(&mut out, &self.issued_at.to_be_bytes());
         out[OFF_TTL] = self.ttl.get();
         out[OFF_KEY_ID] = self.key_id.get();
-        out[OFF_SALT..OFF_BIND].copy_from_slice(self.salt.as_bytes());
-        out[OFF_BIND..OFF_MAC].copy_from_slice(self.bind.as_bytes());
+        put::<OFF_SALT, 8, MAC_COVERED_LEN>(&mut out, self.salt.as_bytes());
+        put::<OFF_BIND, 16, MAC_COVERED_LEN>(&mut out, self.bind.as_bytes());
         out
     }
 }

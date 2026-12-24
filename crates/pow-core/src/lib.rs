@@ -16,7 +16,11 @@
 //!   only, which is what a solver links; the edge and the web enable it.
 
 #![forbid(unsafe_code)]
+// The crate parses untrusted bytes: an index or slice that can panic is a
+// remote abort. Bytes are read through `bytes::get` and `bytes::put`.
+#![deny(clippy::indexing_slicing)]
 
+mod bytes;
 mod challenge;
 mod puzzle;
 mod reject;

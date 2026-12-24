@@ -1,5 +1,6 @@
 //! The BLAKE3 puzzle hash and target test of `pow-v1` section 5.
 
+use crate::bytes;
 use crate::{CHALLENGE_LEN, Challenge, Difficulty, Nonce, SOLUTION_LEN};
 
 /// Puzzle hash input length: the 50 challenge bytes then the 8 nonce bytes.
@@ -17,8 +18,11 @@ pub fn hash_input(input: &[u8; PUZZLE_INPUT_LEN]) -> [u8; 32] {
 #[must_use]
 pub fn digest(challenge: &Challenge, nonce: Nonce) -> [u8; 32] {
     let mut input = [0u8; PUZZLE_INPUT_LEN];
-    input[..CHALLENGE_LEN].copy_from_slice(challenge.as_bytes());
-    input[CHALLENGE_LEN..].copy_from_slice(&nonce.get().to_be_bytes());
+    bytes::put::<0, CHALLENGE_LEN, PUZZLE_INPUT_LEN>(&mut input, challenge.as_bytes());
+    bytes::put::<CHALLENGE_LEN, SOLUTION_LEN, PUZZLE_INPUT_LEN>(
+        &mut input,
+        &nonce.get().to_be_bytes(),
+    );
     hash_input(&input)
 }
 

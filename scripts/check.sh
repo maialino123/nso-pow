@@ -38,8 +38,8 @@ step role-split
 # `cargo test --workspace` unifies features, so the no-verifier configuration
 # would never compile by accident; these checks make the role split a fact.
 solver_tree=$(cargo tree -p pow-solver -e normal,features --locked)
-if printf '%s\n' "$solver_tree" | grep -Eq 'verifier|subtle'; then
-    fail "pow-solver links the verifier (or subtle)"
+if printf '%s\n' "$solver_tree" | grep -Eq 'verifier|subtle|zeroize'; then
+    fail "pow-solver links the verifier (or subtle, zeroize)"
 fi
 edge_tree=$(cargo tree -p pow-core -F verifier -e normal,features --locked)
 if printf '%s\n' "$edge_tree" | grep -q 'pow-solver'; then
@@ -47,14 +47,24 @@ if printf '%s\n' "$edge_tree" | grep -q 'pow-solver'; then
 fi
 # The Godot client links the solver, never the verifier.
 godot_tree=$(cargo tree -p pow-godot -e normal,features --locked)
-if printf '%s\n' "$godot_tree" | grep -Eq 'verifier|subtle'; then
-    fail "pow-godot links the verifier (or subtle)"
+if printf '%s\n' "$godot_tree" | grep -Eq 'verifier|subtle|zeroize'; then
+    fail "pow-godot links the verifier (or subtle, zeroize)"
 fi
 # The WASM artifact carries both roles by contract (pow-v1 section 9).
 wasm_tree=$(cargo tree -p pow-wasm -e normal,features --locked)
 printf '%s\n' "$wasm_tree" | grep -q 'pow-solver' || fail "pow-wasm does not link the solver"
 printf '%s\n' "$wasm_tree" | grep -q 'verifier' || fail "pow-wasm does not link the verifier"
 # END role-split
+
+step key-slot
+# A key leaves its ring slot by assignment, which drops it in place. Moving it
+# out (`take`, `take_if`, `replace`, `swap`, or a `mem` / `ptr` helper, called
+# or imported) leaves the bytes in the slot, and no safe test can see that, so
+# those forms are refused in production code. This is a backstop for the common
+# forms, not a proof: a reviewer still reads every change to `keys.rs`.
+slot_hits=$(awk '/^[[:space:]]*#\[cfg\(test\)\]/ { exit } /^[[:space:]]*\/\// { next } /\.(take|take_if|replace|swap)\(|Option::(take|take_if|replace)|(mem|ptr)::(take|replace|swap|read|\{|\*)/ { print FILENAME ":" FNR ": " $0 }' crates/pow-core/src/keys.rs)
+[ -z "$slot_hits" ] || fail "a key is moved out of its slot instead of dropped in place:
+$slot_hits"
 
 step test
 cargo test --workspace --locked

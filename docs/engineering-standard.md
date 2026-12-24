@@ -25,7 +25,7 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-3.4 | n/a: no async loops. |
 | STD-3.5 | n/a: no event loop; the only blocking call is `pow-bench` running `ak host status` outside any hot path. |
 | STD-4.1 | n/a: no reservations. |
-| STD-4.2 | adopted: no `Drop` impls, except `Worker` in `pow-godot`, whose `Drop` cancels and joins its thread (unit-tested). |
+| STD-4.2 | adopted: no `Drop` impls, except `Worker` in `pow-godot`, whose `Drop` cancels and joins its thread (unit-tested), and `Wiped` in `pow-core` (`keys.rs`), whose `Drop` zeroizes key bytes (unit-tested, POW-10). |
 | STD-4.3 | adopted for the one thread: `pow-godot`'s worker is owned by the node, joined on terminal state and on `Drop`, at most one per node. The other crates spawn nothing (`Solver::split` returns solvers; the caller owns threads). |
 | STD-4.4 | n/a: no locks; the library does not choose `panic`. |
 | STD-5.1 | adopted: `thiserror` enums (`Reject`, `IssueError`, `KeyRingError`, `SolverError`, `StartError` in `pow-godot`, and `BenchError` in `pow-bench`); no `String` errors, no `anyhow`. |
@@ -39,7 +39,7 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-7.2 | adopted: `pub(crate)` by default; `unreachable_pub` on. |
 | STD-7.3 | adopted: test hooks only under `#[cfg(test)]` or `tests/`. |
 | STD-7.4 | adopted: `scripts/loc-cap.sh`, 400 production lines per file, from the first commit. |
-| STD-8.1 | adopted: `[workspace.lints]` is the only source; `lints.workspace = true` in every crate; in-code lint attributes are `#![forbid(unsafe_code)]` in crate roots, and crate-level `#![allow(...)]` only in test targets (`tests/*.rs`, `benches/*.rs`), which STD-8.1 permits ("`#[allow]` on `#[cfg(test)]` code, test targets"), plus the same in the `examples/gen-vectors.rs` tooling target, which is an `nso-pow` choice named here (it is test tooling, never shipped; its `Gen::reject` helper keeps six parameters against STD-6.3, the one named exception). The counting-allocator test additionally has `#![allow(unsafe_code)]` (STD-8.3/9.4). |
+| STD-8.1 | adopted: `[workspace.lints]` is the only source; `lints.workspace = true` in every crate; in-code lint attributes are `#![forbid(unsafe_code)]` in crate roots, `#![deny(clippy::indexing_slicing)]` in the `pow-core` crate root (it parses untrusted bytes; `clippy.toml` exempts `#[cfg(test)]` code; a `[lints]` override would copy the whole workspace table), and crate-level `#![allow(...)]` only in test targets (`tests/*.rs`, `benches/*.rs`), which STD-8.1 permits ("`#[allow]` on `#[cfg(test)]` code, test targets"), plus the same in the `examples/gen-vectors.rs` tooling target, which is an `nso-pow` choice named here (it is test tooling, never shipped; its `Gen::reject` helper keeps six parameters against STD-6.3, the one named exception). The counting-allocator test additionally has `#![allow(unsafe_code)]` (STD-8.3/9.4). |
 | STD-8.2 | adopted: `rust-toolchain.toml`, `rust-version`, `--locked` everywhere, `cargo deny check`. |
 | STD-8.3 | adopted with written exceptions (section "STD-8.3 exception"). |
 | STD-9.1 | adopted for the one state machine, `Solver` (property tests: split ranges disjoint and covering; random `step` / `split` sequences keep `tried` non-decreasing, `remaining` shrinking, `Solved` / `Exhausted` sticky; every solved nonce verifies); `verify` is a pure function covered by `verify_props`. |
@@ -78,7 +78,8 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
 - **POW-3** `std` is kept (decided; `no_std` is not pursued).
 - **POW-4** `vectors/pow-v1-vectors.json` is pinned by `vectors/pow-v1-vectors.json.sha256` (64 lowercase hex + newline).
   Every protocol or vector change bumps the pin; `scripts/check.sh` and `tests/vectors.rs` fail on drift. Vectors carry
-  test keys only.
+  test keys only. `crates/pow-core/tests/stability.rs` holds a second, literal copy of the 0.2.0 hash as a release-line
+  tripwire: an intentional vector change updates it in the same PR, and says so.
 - **POW-5** Perf evidence rule: a number is quoted only with a committed bench, the named host (CPU, OS, toolchain, build
   profile, command) and a host-load sample (`ak host status` before and after). Measured and projected numbers are labelled
   apart. The verify regression gate fails at 10 % or more on ns/op against a baseline of the same named host.
@@ -91,7 +92,14 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
   GDExtension boundaries as a `u8`); 0 is not a reject. The evidence mapping (`Reject::counts_as_evidence`) is exactly
   `pow-v1` section 8: `UnsupportedVersion`, `UnknownKey`, `Expired` are never evidence; `BindMismatch` is never evidence
   on HTTPS and may be at the game door; `Malformed`, `BadMac`, `BelowTarget` may be.
-- **POW-10** Key bytes are never logged, formatted or returned: `Key` and `KeyRing` have redacted `Debug` and no getter.
+- **POW-10** Key bytes are never logged, formatted or returned: `Key` and `KeyRing` have redacted `Debug` and no getter. A `Key`
+  is zeroized on drop (`zeroize`, enabled by the `verifier` feature only), and so is every clone and every key a `KeyRing`
+  holds, drops or removes. `remove` assigns `None`, which drops the key in the ring's own slot; `Option::take` would wipe a
+  temporary and leave the bytes in the slot. No safe test can see a slot, so `scripts/check.sh` refuses the common ways to
+  move a key out (`.take(`, `.take_if(`, `.replace(`, `.swap(`, and `mem::` / `ptr::` helpers by path or import) in `keys.rs`
+  production code. That is a backstop, not a proof; the change to `keys.rs` is still read. `pow-core` stays
+  `forbid(unsafe_code)`. The wipe covers storage this crate owns, not a copy the caller keeps of the array passed to
+  `Key::new`, residue left by moving a `Key` or a `KeyRing`, or the key words BLAKE3 copies into its own state while hashing.
 - **POW-11** Role split: `pow-core` has a `verifier` feature that is **off by default** (key ring, MAC, `issue`, `verify`,
   binding constructors); the default build is the codec and the puzzle check only, which is what `pow-solver` links, so a
   solver build carries no key ring and no verifier, and a client that forgets a feature flag gets a compile error instead of
@@ -118,6 +126,8 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
 - **POW-18** Release assets are built by Actions from the tag with the pinned toolchain and published with `SHA256SUMS` and build
   provenance (`.github/workflows/release.yml`); nothing is released from a developer machine. The publish job refuses a tag whose
   commit is not an ancestor of `main`. A repository tag ruleset for `v*` and required status checks are owner settings.
+- **POW-19** `pow-core` has no unchecked index or slice: `#![deny(clippy::indexing_slicing)]` in its crate root, and fixed-offset
+  reads and writes go through `bytes::get` / `bytes::put` (const-generic offsets, no panic path).
 
 ## Toolchain
 
@@ -163,10 +173,10 @@ the two above. Macro output (wasm-bindgen, gdext) appears in no source file.
 `cargo test --workspace` unifies features (the solver's tests and the vector generator enable `verifier`), so the
 no-verifier configuration would never compile in the gate by accident. `scripts/check.sh` therefore also runs:
 `cargo clippy -p pow-core --no-default-features --locked -- -D warnings`; `cargo build -p pow-solver --locked`; and
-`cargo tree -p pow-solver -e normal,features --locked`, failing when its output contains `verifier` or `subtle`. The edge
+`cargo tree -p pow-solver -e normal,features --locked`, failing when its output contains `verifier`, `subtle` or `zeroize`. The edge
 side is `cargo tree -p pow-core -e normal,features --features verifier --locked` containing neither `pow-solver`.
 
-The binding crates add to that: `cargo tree -p pow-godot -e normal,features --locked` must contain neither `verifier` nor `subtle`
+The binding crates add to that: `cargo tree -p pow-godot -e normal,features --locked` must contain none of `verifier`, `subtle` and `zeroize`
 (the client links the solver, never the verifier); `cargo tree -p pow-wasm ...` must contain both the solver and the verifier (one
 artifact, two roles, by contract).
 
