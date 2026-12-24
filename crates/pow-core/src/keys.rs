@@ -3,6 +3,7 @@
 use core::fmt;
 
 use thiserror::Error;
+use zeroize::Zeroize;
 
 use crate::KeyId;
 
@@ -10,19 +11,37 @@ use crate::KeyId;
 /// previous); a few more allow a long overlap without a heap.
 pub const MAX_KEYS: usize = 8;
 
-/// A 32-byte MAC key. Its `Debug` output is redacted and there is no getter.
+/// Secret material that is zeroized whenever an owner of it is dropped.
+///
+/// `Clone` yields a second owner with its own `Drop`, so every copy is wiped.
 #[derive(Clone)]
-pub struct Key([u8; 32]);
+struct Wiped<T: Zeroize>(T);
+
+impl<T: Zeroize> Drop for Wiped<T> {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+/// A 32-byte MAC key. Its `Debug` output is redacted and there is no getter.
+///
+/// The 32 bytes are zeroized when the key is dropped, and so is every clone
+/// and every key a [`KeyRing`] drops or [`removes`](KeyRing::remove). This
+/// covers the storage this crate owns: [`Key::new`] takes the array by value,
+/// so a copy the caller keeps, or stack residue left by moving a key, is the
+/// caller's to wipe.
+#[derive(Clone)]
+pub struct Key(Wiped<[u8; 32]>);
 
 impl Key {
     /// Wraps 32 key bytes.
     #[must_use]
     pub const fn new(bytes: [u8; 32]) -> Self {
-        Self(bytes)
+        Self(Wiped(bytes))
     }
 
     pub(crate) const fn as_array(&self) -> &[u8; 32] {
-        &self.0
+        &self.0.0
     }
 }
 
@@ -172,6 +191,37 @@ mod tests {
         );
         assert!(ring.remove(KeyId::new(3)));
         ring.insert(KeyId::new(100), key(1)).unwrap();
+    }
+
+    /// Counts `zeroize` calls so a test can see the drop wipe run.
+    #[derive(Clone)]
+    struct Probe(std::rc::Rc<core::cell::Cell<u32>>);
+
+    impl Zeroize for Probe {
+        fn zeroize(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    #[test]
+    fn every_owner_wipes_on_drop() {
+        let wipes = std::rc::Rc::new(core::cell::Cell::new(0));
+        let original = Wiped(Probe(wipes.clone()));
+        let copy = original.clone();
+        assert_eq!(wipes.get(), 0, "nothing is wiped while owned");
+        drop(copy);
+        assert_eq!(wipes.get(), 1, "the clone was not wiped");
+        drop(original);
+        assert_eq!(wipes.get(), 2, "the original was not wiped");
+    }
+
+    #[test]
+    fn keys_and_rings_own_drop_glue() {
+        assert!(core::mem::needs_drop::<Key>(), "Key lost its wipe");
+        assert!(
+            core::mem::needs_drop::<KeyRing>(),
+            "KeyRing does not drop its keys"
+        );
     }
 
     #[test]

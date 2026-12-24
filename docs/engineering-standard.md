@@ -25,7 +25,7 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-3.4 | n/a: no async loops. |
 | STD-3.5 | n/a: no event loop; the only blocking call is `pow-bench` running `ak host status` outside any hot path. |
 | STD-4.1 | n/a: no reservations. |
-| STD-4.2 | adopted: no `Drop` impls, except `Worker` in `pow-godot`, whose `Drop` cancels and joins its thread (unit-tested). |
+| STD-4.2 | adopted: no `Drop` impls, except `Worker` in `pow-godot`, whose `Drop` cancels and joins its thread (unit-tested), and `Wiped` in `pow-core` (`keys.rs`), whose `Drop` zeroizes key bytes (unit-tested, POW-10). |
 | STD-4.3 | adopted for the one thread: `pow-godot`'s worker is owned by the node, joined on terminal state and on `Drop`, at most one per node. The other crates spawn nothing (`Solver::split` returns solvers; the caller owns threads). |
 | STD-4.4 | n/a: no locks; the library does not choose `panic`. |
 | STD-5.1 | adopted: `thiserror` enums (`Reject`, `IssueError`, `KeyRingError`, `SolverError`, `StartError` in `pow-godot`, and `BenchError` in `pow-bench`); no `String` errors, no `anyhow`. |
@@ -39,7 +39,7 @@ The standard is `docs/rust-engineering-standard.md` on the `main` branch of `mai
 | STD-7.2 | adopted: `pub(crate)` by default; `unreachable_pub` on. |
 | STD-7.3 | adopted: test hooks only under `#[cfg(test)]` or `tests/`. |
 | STD-7.4 | adopted: `scripts/loc-cap.sh`, 400 production lines per file, from the first commit. |
-| STD-8.1 | adopted: `[workspace.lints]` is the only source; `lints.workspace = true` in every crate; in-code lint attributes are `#![forbid(unsafe_code)]` in crate roots, and crate-level `#![allow(...)]` only in test targets (`tests/*.rs`, `benches/*.rs`), which STD-8.1 permits ("`#[allow]` on `#[cfg(test)]` code, test targets"), plus the same in the `examples/gen-vectors.rs` tooling target, which is an `nso-pow` choice named here (it is test tooling, never shipped; its `Gen::reject` helper keeps six parameters against STD-6.3, the one named exception). The counting-allocator test additionally has `#![allow(unsafe_code)]` (STD-8.3/9.4). |
+| STD-8.1 | adopted: `[workspace.lints]` is the only source; `lints.workspace = true` in every crate; in-code lint attributes are `#![forbid(unsafe_code)]` in crate roots, `#![deny(clippy::indexing_slicing)]` in the `pow-core` crate root (it parses untrusted bytes; `clippy.toml` exempts `#[cfg(test)]` code; a `[lints]` override would copy the whole workspace table), and crate-level `#![allow(...)]` only in test targets (`tests/*.rs`, `benches/*.rs`), which STD-8.1 permits ("`#[allow]` on `#[cfg(test)]` code, test targets"), plus the same in the `examples/gen-vectors.rs` tooling target, which is an `nso-pow` choice named here (it is test tooling, never shipped; its `Gen::reject` helper keeps six parameters against STD-6.3, the one named exception). The counting-allocator test additionally has `#![allow(unsafe_code)]` (STD-8.3/9.4). |
 | STD-8.2 | adopted: `rust-toolchain.toml`, `rust-version`, `--locked` everywhere, `cargo deny check`. |
 | STD-8.3 | adopted with written exceptions (section "STD-8.3 exception"). |
 | STD-9.1 | adopted for the one state machine, `Solver` (property tests: split ranges disjoint and covering; random `step` / `split` sequences keep `tried` non-decreasing, `remaining` shrinking, `Solved` / `Exhausted` sticky; every solved nonce verifies); `verify` is a pure function covered by `verify_props`. |
@@ -91,7 +91,10 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
   GDExtension boundaries as a `u8`); 0 is not a reject. The evidence mapping (`Reject::counts_as_evidence`) is exactly
   `pow-v1` section 8: `UnsupportedVersion`, `UnknownKey`, `Expired` are never evidence; `BindMismatch` is never evidence
   on HTTPS and may be at the game door; `Malformed`, `BadMac`, `BelowTarget` may be.
-- **POW-10** Key bytes are never logged, formatted or returned: `Key` and `KeyRing` have redacted `Debug` and no getter.
+- **POW-10** Key bytes are never logged, formatted or returned: `Key` and `KeyRing` have redacted `Debug` and no getter. A `Key`
+  is zeroized on drop (`zeroize`, enabled by the `verifier` feature only), and so is every clone and every key a `KeyRing`
+  holds, drops or removes; `pow-core` stays `forbid(unsafe_code)`. The wipe covers storage this crate owns, not a copy the
+  caller keeps of the array passed to `Key::new`.
 - **POW-11** Role split: `pow-core` has a `verifier` feature that is **off by default** (key ring, MAC, `issue`, `verify`,
   binding constructors); the default build is the codec and the puzzle check only, which is what `pow-solver` links, so a
   solver build carries no key ring and no verifier, and a client that forgets a feature flag gets a compile error instead of
@@ -118,6 +121,8 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
 - **POW-18** Release assets are built by Actions from the tag with the pinned toolchain and published with `SHA256SUMS` and build
   provenance (`.github/workflows/release.yml`); nothing is released from a developer machine. The publish job refuses a tag whose
   commit is not an ancestor of `main`. A repository tag ruleset for `v*` and required status checks are owner settings.
+- **POW-19** `pow-core` has no unchecked index or slice: `#![deny(clippy::indexing_slicing)]` in its crate root, and fixed-offset
+  reads and writes go through `bytes::get` / `bytes::put` (const-generic offsets, no panic path).
 
 ## Toolchain
 

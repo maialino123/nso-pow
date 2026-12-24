@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "pow-bench"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pow-core",
  "pow-solver",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "pow-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "criterion",
@@ -588,11 +588,12 @@ dependencies = [
  "sha2",
  "subtle",
  "thiserror",
+ "zeroize",
 ]
 
 [[package]]
 name = "pow-godot"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "godot",
  "pow-core",
@@ -602,7 +603,7 @@ dependencies = [
 
 [[package]]
 name = "pow-solver"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "pow-core",
@@ -613,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "pow-wasm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pow-core",
  "pow-solver",
@@ -1114,6 +1115,12 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "zeroize"
+version = "1.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
 name = "zmij"
