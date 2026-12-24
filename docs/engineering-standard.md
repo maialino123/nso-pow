@@ -170,10 +170,10 @@ the two above. Macro output (wasm-bindgen, gdext) appears in no source file.
 `cargo test --workspace` unifies features (the solver's tests and the vector generator enable `verifier`), so the
 no-verifier configuration would never compile in the gate by accident. `scripts/check.sh` therefore also runs:
 `cargo clippy -p pow-core --no-default-features --locked -- -D warnings`; `cargo build -p pow-solver --locked`; and
-`cargo tree -p pow-solver -e normal,features --locked`, failing when its output contains `verifier` or `subtle`. The edge
+`cargo tree -p pow-solver -e normal,features --locked`, failing when its output contains `verifier`, `subtle` or `zeroize`. The edge
 side is `cargo tree -p pow-core -e normal,features --features verifier --locked` containing neither `pow-solver`.
 
-The binding crates add to that: `cargo tree -p pow-godot -e normal,features --locked` must contain neither `verifier` nor `subtle`
+The binding crates add to that: `cargo tree -p pow-godot -e normal,features --locked` must contain none of `verifier`, `subtle` and `zeroize`
 (the client links the solver, never the verifier); `cargo tree -p pow-wasm ...` must contain both the solver and the verifier (one
 artifact, two roles, by contract).
 

@@ -28,8 +28,8 @@ impl<T: Zeroize> Drop for Wiped<T> {
 /// The 32 bytes are zeroized when the key is dropped, and so is every clone
 /// and every key a [`KeyRing`] drops or [`removes`](KeyRing::remove). This
 /// covers the storage this crate owns: [`Key::new`] takes the array by value,
-/// so a copy the caller keeps, or stack residue left by moving a key, is the
-/// caller's to wipe.
+/// so a copy the caller keeps, residue left by moving a key or a ring, and the
+/// key words BLAKE3 copies into its own state while hashing are out of reach.
 #[derive(Clone)]
 pub struct Key(Wiped<[u8; 32]>);
 
