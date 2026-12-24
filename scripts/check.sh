@@ -57,10 +57,12 @@ printf '%s\n' "$wasm_tree" | grep -q 'verifier' || fail "pow-wasm does not link 
 # END role-split
 
 step key-slot
-# A key leaves its ring slot by assignment, which drops it in place. `take`,
-# `replace` and `swap` move it to a temporary and leave the bytes in the slot,
-# and no safe test can see that, so the call is refused in production code.
-slot_hits=$(awk '/^[[:space:]]*#\[cfg\(test\)\]/ { exit } /^[[:space:]]*\/\// { next } /\.(take|replace|swap)\(|Option::(take|replace)|(mem|ptr)::(take|replace|swap|read)/ { print FILENAME ":" FNR ": " $0 }' crates/pow-core/src/keys.rs)
+# A key leaves its ring slot by assignment, which drops it in place. Moving it
+# out (`take`, `take_if`, `replace`, `swap`, or a `mem` / `ptr` helper, called
+# or imported) leaves the bytes in the slot, and no safe test can see that, so
+# those forms are refused in production code. This is a backstop for the common
+# forms, not a proof: a reviewer still reads every change to `keys.rs`.
+slot_hits=$(awk '/^[[:space:]]*#\[cfg\(test\)\]/ { exit } /^[[:space:]]*\/\// { next } /\.(take|take_if|replace|swap)\(|Option::(take|take_if|replace)|(mem|ptr)::(take|replace|swap|read|\{|\*)/ { print FILENAME ":" FNR ": " $0 }' crates/pow-core/src/keys.rs)
 [ -z "$slot_hits" ] || fail "a key is moved out of its slot instead of dropped in place:
 $slot_hits"
 

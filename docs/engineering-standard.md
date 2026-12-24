@@ -95,10 +95,11 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
 - **POW-10** Key bytes are never logged, formatted or returned: `Key` and `KeyRing` have redacted `Debug` and no getter. A `Key`
   is zeroized on drop (`zeroize`, enabled by the `verifier` feature only), and so is every clone and every key a `KeyRing`
   holds, drops or removes. `remove` assigns `None`, which drops the key in the ring's own slot; `Option::take` would wipe a
-  temporary and leave the bytes in the slot, so `scripts/check.sh` refuses `take`, `replace`, `swap` and `mem::` / `ptr::` moves in
-  `keys.rs` production code. `pow-core` stays `forbid(unsafe_code)`. The wipe covers storage this crate owns, not a copy the caller keeps of the
-  array passed to `Key::new`, residue left by moving a `Key` or a `KeyRing`, or the key words BLAKE3 copies into its own state
-  while hashing.
+  temporary and leave the bytes in the slot. No safe test can see a slot, so `scripts/check.sh` refuses the common ways to
+  move a key out (`.take(`, `.take_if(`, `.replace(`, `.swap(`, and `mem::` / `ptr::` helpers by path or import) in `keys.rs`
+  production code. That is a backstop, not a proof; the change to `keys.rs` is still read. `pow-core` stays
+  `forbid(unsafe_code)`. The wipe covers storage this crate owns, not a copy the caller keeps of the array passed to
+  `Key::new`, residue left by moving a `Key` or a `KeyRing`, or the key words BLAKE3 copies into its own state while hashing.
 - **POW-11** Role split: `pow-core` has a `verifier` feature that is **off by default** (key ring, MAC, `issue`, `verify`,
   binding constructors); the default build is the codec and the puzzle check only, which is what `pow-solver` links, so a
   solver build carries no key ring and no verifier, and a client that forgets a feature flag gets a compile error instead of
