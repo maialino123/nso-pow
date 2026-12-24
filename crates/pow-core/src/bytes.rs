@@ -1,9 +1,10 @@
 //! Fixed-offset byte access with no index, no slice range and no panic path.
 //!
 //! The crate parses untrusted bytes, so a bad offset must not be able to abort
-//! the process. Offset and length are const generics: a layout mistake is a
-//! compile error, and once monomorphised the bounds test is a constant, so the
-//! fallback arm below is removed by the optimiser and costs no branch.
+//! the process. Offset and length are const generics: a window that does not
+//! fit the array fails the build (a wrong offset that still fits is for the
+//! vectors to catch), and once monomorphised the bounds test is a constant, so
+//! the fallback arm below is removed by the optimiser and costs no branch.
 
 /// Copies the `N` bytes at `OFF` out of `src`.
 pub(crate) fn get<const OFF: usize, const N: usize, const L: usize>(src: &[u8; L]) -> [u8; N] {

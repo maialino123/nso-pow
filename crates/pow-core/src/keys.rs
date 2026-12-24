@@ -193,26 +193,59 @@ mod tests {
         ring.insert(KeyId::new(100), key(1)).unwrap();
     }
 
-    /// Counts `zeroize` calls so a test can see the drop wipe run.
-    #[derive(Clone)]
-    struct Probe(std::rc::Rc<core::cell::Cell<u32>>);
+    type Flag = std::rc::Rc<core::cell::Cell<bool>>;
+    type Flags = std::rc::Rc<core::cell::RefCell<Vec<Flag>>>;
+
+    /// A secret that records, on its own flag, that it was zeroized. Every
+    /// clone gets its own flag, so a wipe of the wrong value is visible.
+    struct Probe {
+        wiped: Flag,
+        all: Flags,
+    }
+
+    impl Probe {
+        fn new(all: &Flags) -> Self {
+            let wiped = Flag::default();
+            all.borrow_mut().push(wiped.clone());
+            Self {
+                wiped,
+                all: all.clone(),
+            }
+        }
+    }
+
+    impl Clone for Probe {
+        fn clone(&self) -> Self {
+            Self::new(&self.all)
+        }
+    }
 
     impl Zeroize for Probe {
         fn zeroize(&mut self) {
-            self.0.set(self.0.get() + 1);
+            self.wiped.set(true);
         }
     }
 
     #[test]
-    fn every_owner_wipes_on_drop() {
-        let wipes = std::rc::Rc::new(core::cell::Cell::new(0));
-        let original = Wiped(Probe(wipes.clone()));
+    fn every_owner_wipes_itself_on_drop() {
+        let all = Flags::default();
+        let original = Wiped(Probe::new(&all));
         let copy = original.clone();
-        assert_eq!(wipes.get(), 0, "nothing is wiped while owned");
+        let flags = all.borrow().clone();
+        assert_eq!(flags.len(), 2, "a clone is a second owner");
+        assert!(
+            flags.iter().all(|f| !f.get()),
+            "nothing is wiped while owned"
+        );
         drop(copy);
-        assert_eq!(wipes.get(), 1, "the clone was not wiped");
+        assert!(flags[1].get(), "the clone was not wiped");
+        assert!(
+            !flags[0].get(),
+            "dropping the clone wiped the original early"
+        );
         drop(original);
-        assert_eq!(wipes.get(), 2, "the original was not wiped");
+        assert!(flags[0].get(), "the original was not wiped");
+        assert_eq!(all.borrow().len(), 2, "drop made a stray copy");
     }
 
     #[test]

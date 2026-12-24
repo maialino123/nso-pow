@@ -78,7 +78,8 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
 - **POW-3** `std` is kept (decided; `no_std` is not pursued).
 - **POW-4** `vectors/pow-v1-vectors.json` is pinned by `vectors/pow-v1-vectors.json.sha256` (64 lowercase hex + newline).
   Every protocol or vector change bumps the pin; `scripts/check.sh` and `tests/vectors.rs` fail on drift. Vectors carry
-  test keys only.
+  test keys only. `crates/pow-core/tests/stability.rs` holds a second, literal copy of the 0.2.0 hash as a release-line
+  tripwire: an intentional vector change updates it in the same PR, and says so.
 - **POW-5** Perf evidence rule: a number is quoted only with a committed bench, the named host (CPU, OS, toolchain, build
   profile, command) and a host-load sample (`ak host status` before and after). Measured and projected numbers are labelled
   apart. The verify regression gate fails at 10 % or more on ns/op against a baseline of the same named host.
@@ -94,7 +95,8 @@ Numbered items the review table also checks. They live in `docs/engineering-stan
 - **POW-10** Key bytes are never logged, formatted or returned: `Key` and `KeyRing` have redacted `Debug` and no getter. A `Key`
   is zeroized on drop (`zeroize`, enabled by the `verifier` feature only), and so is every clone and every key a `KeyRing`
   holds, drops or removes; `pow-core` stays `forbid(unsafe_code)`. The wipe covers storage this crate owns, not a copy the
-  caller keeps of the array passed to `Key::new`.
+  caller keeps of the array passed to `Key::new`, residue left by moving a `Key` or a `KeyRing`, or the key words BLAKE3 copies into
+  its own state while hashing.
 - **POW-11** Role split: `pow-core` has a `verifier` feature that is **off by default** (key ring, MAC, `issue`, `verify`,
   binding constructors); the default build is the codec and the puzzle check only, which is what `pow-solver` links, so a
   solver build carries no key ring and no verifier, and a client that forgets a feature flag gets a compile error instead of
